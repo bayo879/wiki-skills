@@ -74,16 +74,17 @@ refs}`，`refs`（`pages`/`raws`/`topics`/`workflows`/`missing`）；
 优先、旧根其次、内置最后，只列一次。
 
 `data`: `{root, roots, count, valid, warned, workflows[]}`；`root` 是首选工作流目录（观看区
-存在时如 `wiki/workflows`，否则 `workflows`），`roots` 是实际存在的目录（观看区在前，旧根
-兜底，如 `["wiki/workflows", "workflows"]`），`warned` 是带 warning 的项数；每项为
+存在时是 `<view>/workflows`，即 `publish.dir/workflows`，默认 `wiki/workflows`；否则
+`workflows`），`roots` 是实际存在的目录（观看区在前，旧根兜底），`warned` 是带 warning 的
+项数；每项为
 `{id, source, origin, name, alias_name, description, tags, path, main, skill_path, valid,
 error, resources, tools, human_steps, agent_steps, verify_steps, warnings[]}`；冲突项另带
 `legacy_path`、`legacy_conflict`。`tools`、`human_steps` 等是各类型步骤的数量，`warnings[]`
 为 `{code, line, text, message}`；`name` 是工作流机器名、`alias_name` 是可选的中文展示名
 （人类可读行优先显示它）；`tags` 按 Obsidian 规则规范化（去 `#`、空白切分、保留 `a/b`
 层级、丢弃纯数字），`source` 取 `project` 或 `builtin`，`origin` 取 `view`、`legacy` 或
-`builtin`。`path`/`main` 只给项目工作流（工作区根目录相对），观看区版以 `wiki/` 开头，旧根
-兜底以 `workflows/` 开头；内置项改给 `skill_path`（技能目录相对，形如
+`builtin`。`path`/`main` 只给项目工作流（工作区根目录相对），观看区版以 `<view>/` 开头（`publish.dir`，
+默认 `wiki/`），旧根兜底以 `workflows/` 开头；内置项改给 `skill_path`（技能目录相对，形如
 `workflows/<id>/WORKFLOW.md`），两者互斥。同 id 的观看区版与旧根版 `WORKFLOW.md` 不同时，
 `legacy_conflict` 为 `true`，`legacy_path` 指向旧根主文件；人类输出打印“观看区版本生效”，
 加载仍用观看区版。
@@ -106,8 +107,8 @@ load, score, resources, tools, human_steps, verify_steps, warnings}`，`load` �
 
 `data`: `{workflow, path, content, meta, resources, tools, human_steps, agent_steps,
 verify_steps, warnings}`。`content` 是 `WORKFLOW.md` 全文（含 frontmatter），`path` 是主
-文件的根目录相对路径（项目工作流；观看区版以 `wiki/` 开头，旧根版以 `workflows/` 开头），
-`workflow.origin` 标明来源。`tools`、
+文件的根目录相对路径（项目工作流；观看区版以 `<view>/` 开头，即 `publish.dir`，默认
+`wiki/`；旧根版以 `workflows/` 开头），`workflow.origin` 标明来源。`tools`、
 `human_steps`、`agent_steps`、`verify_steps` 每项为 `{line, text}`，`warnings[]` 同上。
 内置工作流不给 `path`/`main`，改给 `skill_path`（技能目录相对，形如
 `workflows/<id>/WORKFLOW.md`）；其 `resources` 恒为空。`workflow list` 与 `workflow search`

@@ -102,7 +102,9 @@ Windows 上没有 `python3` 时改用 `py -3`（或指向 3.12+ 的 `python.exe`
 
 ## 观看区与发布
 
-引擎在账本之外维护一份给人看的产出 `<view>/`，默认是工作区根目录的 `wiki/`：
+引擎在账本之外维护一份给人看的产出 `<view>/`，默认是工作区根目录的 `wiki/`。实际路径是
+`<root>/<publish.dir>`；`workflow list --json` 的 `data.root` 以工作区相对路径给出当前观看区
+（默认 `wiki/workflows`），可以拿它确认：
 
 - `pages/`：知识页，按 `<type>/<标题>.md` 渲染。手改过的页面不会被覆盖，只给告警，需要
   运行 `sync` 收进账本。
