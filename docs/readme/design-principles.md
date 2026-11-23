@@ -2,11 +2,12 @@
 
 ## 交付物是技能，不是程序
 
-`skills/llm-wiki/` 整个目录就是交付物：`SKILL.md` 给 agent 读，`scripts/` 是引擎，
+`skills/zj-llm-wiki/` 整个目录就是交付物：`SKILL.md` 给 agent 读，`scripts/` 是引擎，
 `references/curation.md` 是页面质量标准，`workflows/` 是随技能分发的内置工作流，
 `templates/` 按类型放各页面的正文模板。
-命令契约、安装、恢复与验证记录在
-`docs/readme/` 与 `docs/agent/`，不放进技能目录。复制目录即可使用，没有服务、没有全局状态。
+命令契约、恢复与验证记录在
+`docs/readme/` 与 `docs/agent/`，不放进技能目录。装进 agent 的技能目录即可使用，没有服务、
+没有全局状态。
 
 这是 2026-11-13 转型后的唯一形态。Rust CLI、单二进制分发、`output/` 发布包都已停止维护，
 源码归档在 tag `rust-archive-2026-11-13`。

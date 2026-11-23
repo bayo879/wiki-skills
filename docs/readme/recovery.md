@@ -3,8 +3,8 @@
 原则：**`.wiki/wiki.db` 是账本与资产，观看区里的页面只是导出。** 旧版可以"删库重跑"，
 这一版不行：页面正文、修订、证据都在账本里。备份优先，重跑其次。
 
-按错误码逐条处置的速查表由技能自带，随安装一起分发：
-[references/recovery.md](../../skills/llm-wiki/references/recovery.md)。命令失败时错误对象里的
+按错误码逐条处置的速查表由技能自带，随技能分发：
+[references/recovery.md](../../skills/zj-llm-wiki/references/recovery.md)。命令失败时错误对象里的
 `doc` 就指向这份文件，`section` 是其中的小节标题。
 
 ## 零、命令自愈

@@ -1,6 +1,6 @@
 # 引擎内部
 
-对象：`skills/llm-wiki/scripts/`。`wiki.py` 只是入口（命令行转发与兼容再导出）。成族的模块收在
+对象：`skills/zj-llm-wiki/scripts/`。`wiki.py` 只是入口（命令行转发与兼容再导出）。成族的模块收在
 三个目录里：`cli/`（`__init__.py` 是入口与再导出，`common.py` 是共用层，其余按命令族分）、
 `ledger/`（`__init__.py` 是组合根与再导出，另有 `schema.py`、`core.py`、`sources.py`、`raws.py`）、
 `task/`（`store.py`、`queue.py`、`lease.py`）；其余按职责分在 `pages.py`、`view.py`、
@@ -126,17 +126,17 @@ page 载荷 / page link / page import / page link --repair → 校验 → page_r
 
 - 新增或拆分 `scripts/` 模块：同步本文件布局表与 `health.py` 的 `SCRIPT_FILES`；
   `wiki.py` 只保留入口与兼容再导出。
-- 改字段或校验：同步 `docs/readme/cli.md`、`skills/llm-wiki/scripts/tasks.py`、
-  `skills/llm-wiki/scripts/validation.py`、`skills/llm-wiki/scripts/health.py`、`SKILL.md`、
+- 改字段或校验：同步 `docs/readme/cli.md`、`skills/zj-llm-wiki/scripts/tasks.py`、
+  `skills/zj-llm-wiki/scripts/validation.py`、`skills/zj-llm-wiki/scripts/health.py`、`SKILL.md`、
   `tests/selftest.py`。
 - 改工作流：同步 `docs/readme/cli.md`、`docs/readme/workflows.md`、`SKILL.md`、
-  `skills/llm-wiki/scripts/health.py` 的 `SCRIPT_FILES` 与 `BUILTIN_WORKFLOWS`、
+  `skills/zj-llm-wiki/scripts/health.py` 的 `SCRIPT_FILES` 与 `BUILTIN_WORKFLOWS`、
   `tests/selftest.py`；保持 query 只返回候选、显式 `workflow search` 与 query 共用 `match()`、
   `load` 只读、内置可覆盖。
   改进步骤契约时同时改 `workflow_steps.py` 的 `parse_steps`、`_contract`、selftest 与
   `workflows.md` 的判定表。
 - 改话题：同步 `docs/readme/cli.md`、`docs/readme/topics.md`、`SKILL.md`、
-  `skills/llm-wiki/workflows/topic-exploration/WORKFLOW.md`、`scripts/health.py` 的
+  `skills/zj-llm-wiki/workflows/topic-exploration/WORKFLOW.md`、`scripts/health.py` 的
   `SCRIPT_FILES`、`tests/selftest.py`；保持 `ingest` 跳过 `topics/`、`query` 只带话题。
 - 改观看区或发布：同步 `docs/readme/cli.md`、`README.md`、
   `docs/readme/design-principles.md`、`SKILL.md`、`tests/selftest.py`；保持 `sync` 只回收、

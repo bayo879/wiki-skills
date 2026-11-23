@@ -132,3 +132,18 @@ skill 的主 Markdown + 关联脚本/说明。确认的取舍：
   范围与缺口，再问听众、时长等缺失项。
 - **仍是软触发。** 靠描述被认出，不是硬保证；要硬保证得做引擎级 `triggers:` 字段，代价是改
   契约与测试，当前不做。
+
+## 2026-11-23：技能改名 `zj-llm-wiki`，删除引导脚本与手动安装入口
+
+- 技能目录与 frontmatter `name` 改为 `zj-llm-wiki`，补中文名“浙江-知识库wiki”。`tests/` 里
+  写死的仓库路径、现行文档的 `skills/llm-wiki/...` 一并改名；`docs/agent/decisions/` 与验证
+  记录保留原路径，不追改历史。
+- 删除 `scripts/bootstrap.ps1` 与 `scripts/install.py`。技能由 agent 的技能市场安装、升级和
+  卸载，放置位置由市场负责；原先“找 3.12+ 解释器再转调 `install.py`”的引导层，以及技能根表、
+  `--target`/`--all`/`--force`、`E_NO_TARGET` 都没有调用者。
+- 删除 `docs/readme/install.md`。运行时要求（Python 3.12+、PDF 可选）与数据位置（`.wiki/` 与
+  观看区在业务目录，重装技能不影响）留在 `README.md`，迁移与备份在
+  `docs/readme/recovery.md`；README 与各文档里的指路同步改掉。
+- 技能仍不下载、不安装 Python，不改 PATH；知识库仍要在业务工作区 `ingest`，不由安装创建。
+- 改名曾让 `tests/support.py` 与 `tests/checks_repo.py` 的写死路径失效，已同步修正并重跑
+  自测。

@@ -1,7 +1,7 @@
 # llm-wiki
 
 把本地文档整理成可检索、可追溯的 Markdown 知识库。交付物是一个 agent 技能目录
-`skills/llm-wiki/`：纯 Python 标准库，没有服务端、没有构建步骤、没有二进制的分发包。
+`skills/zj-llm-wiki/`：纯 Python 标准库，没有服务端、没有构建步骤、没有二进制的分发包。
 项目还可以把一类任务的执行流程写成**可执行工作流**，放在观看区 `workflows/`
 （`<view>/workflows/`）下；`WORKFLOW.md` 的每一步标明是调工具、人做、agent 判断还是验证，
 检索命中后照着执行，不需要摄入成知识页。回答知识问题时默认走内置的「话题探索」
@@ -17,12 +17,11 @@
 
 ## 快速开始
 
-要求 Python 3.12+；PDF 可选 `pdftotext`（Poppler）或 `pypdf`。
+要求 Python 3.12+；PDF 可选 `pdftotext`（Poppler）或 `pypdf`。技能从 agent 的技能市场安装，
+升级和卸载也走市场；仓库内开发直接按路径运行 `skills/zj-llm-wiki/scripts/wiki.py`。下文的
+`<skill>` 指技能目录本身，不是知识库目录。
 
 ```bash
-# 安装到 agent 会扫描的技能目录（也可直接按路径加载 SKILL.md）
-python3 skills/llm-wiki/scripts/install.py --target auto --json
-
 # 在资料所在的工作区根目录摄入（不要 cd 到工作区外；首次运行会自己建 .wiki/）
 python3 <skill>/scripts/wiki.py ingest --json
 
@@ -38,15 +37,15 @@ python3 <skill>/scripts/wiki.py workflow load "<工作流>" --json
 python3 <skill>/scripts/wiki.py workflow load "topic-exploration" --json
 ```
 
-Windows 首次使用运行
-`powershell -NoProfile -ExecutionPolicy Bypass -File skills\llm-wiki\scripts\bootstrap.ps1`；
-它只查找已有的 Python 3.12+，不下载也不安装，找不到时用 `-Python <python.exe>` 指定运行时。
-其余命令里的 `python3` 用该解释器替代。
+Windows 上没有 `python3` 时改用 `py -3`（或指向 3.12+ 的 `python.exe`），其余命令里的
+`python3` 用该解释器替代。技能不下载、不安装 Python，也不改 PATH。
+
+知识库数据在业务目录的 `.wiki/` 与观看区，重装或卸载技能不影响它。
 
 在 agent 里也可以用 `wiki:` 开头直接下任务，例如
 `wiki: 找一些跟云网主题日相关的资料，我确定范围后，帮我生成ppt汇报材料`。前缀表示这次明确
 走 wiki，后面的内容决定走哪条路（问知识、建库、还是加载 PPT 等工作流），规则见
-[SKILL.md](skills/llm-wiki/SKILL.md)。
+[SKILL.md](skills/zj-llm-wiki/SKILL.md)。
 
 完整命令与字段见 [CLI 契约](docs/readme/cli.md)。
 
@@ -145,11 +144,11 @@ python3 <skill>/scripts/wiki.py sync --body-only --json  # 只取正文与证据
 ## 仓库结构
 
 ```text
-skills/llm-wiki/          技能：SKILL.md、references/（curation.md）、
+skills/zj-llm-wiki/       技能：SKILL.md、references/（curation.md）、
                           workflows/（内置话题探索）、templates/（concept、entity、
                           process）、scripts/
-tests/                    开发/CI 的端到端自测，不随技能安装
-docs/readme/              产品说明：设计原则、CLI、工作流、话题、安装、恢复
+tests/                    开发/CI 的端到端自测，不随技能分发
+docs/readme/              产品说明：设计原则、CLI、工作流、话题、恢复
 docs/agent/               开发指导：决策、引擎内部、维护守则
 docs/issues/              未决问题，一问题一文件
 workflows/                示例/开发用工作流定义；不是运行时加载入口，观看区优先
@@ -163,7 +162,7 @@ Rust 实现已于 2026-11-13 停止维护，归档在 Git tag `rust-archive-2026
 ## 开发
 
 ```bash
-python3 -m py_compile skills/llm-wiki/scripts/*.py skills/llm-wiki/scripts/*/*.py
+python3 -m py_compile skills/zj-llm-wiki/scripts/*.py skills/zj-llm-wiki/scripts/*/*.py
 python3 tests/selftest.py
 ```
 

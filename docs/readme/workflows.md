@@ -34,10 +34,10 @@
 
 ## 内置工作流
 
-`skills/llm-wiki/workflows/` 下的工作流随技能安装，不需要项目文件：
+`skills/zj-llm-wiki/workflows/` 下的工作流随技能分发，不需要项目文件：
 
 ```text
-skills/llm-wiki/workflows/
+skills/zj-llm-wiki/workflows/
 ├── topic-exploration/     定主题、多轮检索、总结、按需沉淀
 ├── workflow-review/       按七条维度评审一个工作流
 └── workflow-create/       先过评审前提，再起草工作流并自审
@@ -54,8 +54,8 @@ skills/llm-wiki/workflows/
   `legacy_path`；`workflow list` 打印警告，加载仍用观看区版。
 - 内置工作流也会进入 `query` 候选和显式 `workflow search`，`source` 为 `builtin`。项目覆盖后
   `source` 变为 `project`，`origin` 变为 `view` 或 `legacy`。
-- 内置工作流只读，改流程请复制到 `<view>/workflows/<id>/` 再改，不要改技能安装目录。新增或
-  改动内置工作流要同步 `skills/llm-wiki/scripts/health.py` 的 `BUILTIN_WORKFLOWS`，否则
+- 内置工作流只读，改流程请复制到 `<view>/workflows/<id>/` 再改，不要改技能目录。新增或
+  改动内置工作流要同步 `skills/zj-llm-wiki/scripts/health.py` 的 `BUILTIN_WORKFLOWS`，否则
   `doctor` 不检查它。
 
 ## WORKFLOW.md
@@ -163,10 +163,10 @@ frontmatter 字段：
   `2026-11-19-周会`。同一主题再次执行另起任务名，不覆盖上一轮产物。
 - 定义放 `<view>/workflows/<id>/`，产物放 `<view>/runs/workflows/<id>/`，两者分层，任务目录
   不会挡住定义。
-- 观看区整目录在 `scan_files` 的扫描根就被跳过（`skills/llm-wiki/scripts/ledger/sources.py:24-42`），
+- 观看区整目录在 `scan_files` 的扫描根就被跳过（`skills/zj-llm-wiki/scripts/ledger/sources.py:24-42`），
   所以这里建目录、写文件都不会排队来源，也不会卡住 `next`。
 - 不落根目录：根目录非隐藏文件会被 `ingest` 当来源排队，未提交任务以
-  `E_TASK_UNSUBMITTED` 卡住后续 `next`（`skills/llm-wiki/scripts/cli/workspace.py:142-149`）。
+  `E_TASK_UNSUBMITTED` 卡住后续 `next`（`skills/zj-llm-wiki/scripts/cli/workspace.py:142-149`）。
 - `runs/` 属于项目内容，引擎不覆盖、不删除；默认建议不提交，重要交付物由用户自己留底。
 
 ## 迁移旧目录

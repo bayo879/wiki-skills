@@ -64,7 +64,7 @@ LEDGER_REPAIRABLE = "repairable"
 LEDGER_BROKEN = "broken"
 
 INSTALL_NEXT = {
-    "python": f"install Python {MINIMUM_TEXT}+ and rerun; on Windows run scripts\\bootstrap.ps1",
+    "python": f"install Python {MINIMUM_TEXT}+ and rerun; on Windows use the py launcher (py -3)",
     "workspace": "run the command from a writable directory inside the workspace",
 }
 

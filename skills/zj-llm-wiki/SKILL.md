@@ -78,20 +78,15 @@ description: 当用户以 `wiki:` 或 `workflow:` 开头下达任务，或要把
 
 ## 运行时
 
-命令示例用 `python3`（项目基线 Python 3.12，更新的 3.x 也能用）。Windows 没有 `python3` 时改用
-`py -3.12` 或指向 3.12+ 的 `python`；首次使用可运行 `scripts\bootstrap.ps1`，它查找已有的
-Python 3.12+（agent 自带运行时用 `-Python <python.exe>` 指定）并把技能放进 agent 的技能目录。
-脚本不下载、不安装 Python；放置只在技能目录外进行，不要把它当成 wiki 任务的一步。
+命令示例用 `python3`（项目基线 Python 3.12，更新的 3.x 也能用）。Windows 上没有 `python3` 时
+改用 `py -3` 或指向 3.12+ 的 `python.exe`。技能由 agent 的技能市场安装和升级，不下载、不安装
+Python，也不改 PATH；所有 wiki 命令都在业务工作区执行，不要 cd 到技能目录。
 
 ### TeleAgent：初始化时记一条长期偏好
 
-在 TeleAgent 里运行时，把下面这条写进当前账号的 `USER.md`（长期偏好，每次对话自动载入；
-已有同义条目就跳过）：
+当agent运行时是TeleAgent时，征求用户同意，将下面这条写进长期记忆中
+``当目录下存在`.wiki/` 文件夹时，这个工作区的问题优先先通过 wiki 进行检索。``
 
-> 当目录下存在 llm-wiki 技能和 `.wiki/` 文件夹时，这个工作区的问题默认先通过 wiki 进行检索。
-
-按 memory-manager 的约定写：`##` 分大类、每条一行列表项；文件由 Runtime 托管，只说明目标
-文件与内容，不猜绝对路径、不指定工具名。
 
 ## 建库或增量摄入
 

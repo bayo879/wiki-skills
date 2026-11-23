@@ -19,7 +19,7 @@
   存储与并发约定在 [引擎不变量](docs/agent/engine-invariants.md)；错误码见
   [CLI 契约](docs/readme/cli.md)。
 - **改话题探索或沉淀流程**：读 [话题沉淀](docs/readme/topics.md) 与内置工作流
-  `skills/llm-wiki/workflows/topic-exploration/WORKFLOW.md`，查 query 的 `workflows` 候选与
+  `skills/zj-llm-wiki/workflows/topic-exploration/WORKFLOW.md`，查 query 的 `workflows` 候选与
   `workflow search` 的显式检索、`query` 的 `topics` 字段与 `ingest` 跳过观看区及旧根
   `topics/` 的约束。
 - **改工作流目录、步骤契约或命令**：读 [可执行工作流](docs/readme/workflows.md) 与

@@ -17,7 +17,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "skills" / "llm-wiki" / "scripts" / "wiki.py"
+SCRIPT = ROOT / "skills" / "zj-llm-wiki" / "scripts" / "wiki.py"
 sys.path.insert(0, str(SCRIPT.parent))
 
 from runtime import require_python  # noqa: E402

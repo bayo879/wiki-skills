@@ -70,7 +70,7 @@ def repo_guards(ctx):
     check(ctx.results, "the skill package ships no .cmd/.bat wrapper", not wrappers, wrappers)
 
     skill_meta, _ = wiki.split_frontmatter(
-        (ROOT / "skills" / "llm-wiki" / "SKILL.md").read_text(encoding="utf-8")
+        (ROOT / "skills" / "zj-llm-wiki" / "SKILL.md").read_text(encoding="utf-8")
     )
     description = str(skill_meta.get("description") or "").strip()
     check(
@@ -91,11 +91,11 @@ def repo_guards(ctx):
 
     teaching = [
         ROOT / "README.md",
-        ROOT / "skills" / "llm-wiki" / "SKILL.md",
+        ROOT / "skills" / "zj-llm-wiki" / "SKILL.md",
         *sorted((ROOT / "docs" / "readme").rglob("*.md")),
         *sorted((ROOT / "docs" / "agent").rglob("*.md")),
-        *sorted((ROOT / "skills" / "llm-wiki" / "references").rglob("*.md")),
-        *sorted((ROOT / "skills" / "llm-wiki" / "workflows").rglob("*.md")),
+        *sorted((ROOT / "skills" / "zj-llm-wiki" / "references").rglob("*.md")),
+        *sorted((ROOT / "skills" / "zj-llm-wiki" / "workflows").rglob("*.md")),
         *sorted((ROOT / "workflows").rglob("*.md")),
     ]
     stale = [
