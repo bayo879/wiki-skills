@@ -326,9 +326,6 @@ def submit_page(wiki, row, payload):
                 "re-read the source and take a fresh task", 3,
             )
     record = wiki.page_record(page_id)
-    if inputs.get("mode") == "create" and record:
-        raise WikiError("E_PAGE_CONFLICT", f"page {page_id} already exists",
-                        "take the update task instead", 3)
     if inputs.get("mode") == "update":
         if not record:
             raise WikiError("E_PAGE_GONE", f"page {page_id} disappeared",
@@ -340,6 +337,26 @@ def submit_page(wiki, row, payload):
                 "run `next` again and rewrite against the current revision", 3,
             )
     meta, body, evidence, boundaries = validate_page_payload(wiki, row, payload, sources)
+    if record and wiki.rev_digest(page_id, meta, body) == wiki.latest_digest(page_id):
+        # 这一版已经在账本上了：上一次提交写完修订却没关成任务，或者这次没有任何
+        # 新内容。关任务即可，不要再叠一版——修订是只增的，重复版本只会污染历史。
+        wiki.close_task(row["id"], payload, row["epoch"])
+        for item in sources:
+            if wiki.source_in_open_task(item["key"]) is None:
+                wiki.set_source_status(item["key"], "done")
+        return {
+            "kind": "page",
+            "page": page_id,
+            "rev": record["rev"],
+            "sources": meta["sources"],
+            "summary": f"page {page_id} already holds this revision; task closed as a replay",
+            "lines": [f"page: {page_id} rev {record['rev']} (replay)"],
+        }
+    if inputs.get("mode") == "create" and record:
+        raise WikiError(
+            "E_PAGE_CONFLICT", f"page {page_id} already exists",
+            "run `next`: a create task whose page exists is re-issued as an update", 3,
+        )
     rev = wiki.write_rev(page_id, meta, body, "submit")
     wiki.close_task(row["id"], payload, row["epoch"])
     # 一个来源可能拆到多页：最后一个相关 page 任务关闭后才算写完。

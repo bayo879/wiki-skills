@@ -89,6 +89,37 @@ class TaskLeaseMixin:
         ).fetchall()
         return self._task_order(rows)
 
+    def _repair_page_mode(self, row):
+        """Re-issue a create task as an update once its page exists.
+
+        `submit` writes the revision and closes the task in two transactions, so
+        a crash in between (or an old `release` of a closed task) leaves a
+        `create` task whose page is already there. Re-issuing it can only end in
+        `E_PAGE_CONFLICT`, which used to freeze the page for good. Claiming it
+        as an update of the revision on disk is the honest reading: the work
+        still has to be written, just not created a second time.
+        """
+        if row["kind"] != "page":
+            return row
+        try:
+            inputs = json.loads(row["inputs"] or "{}")
+        except json.JSONDecodeError:
+            return row
+        if inputs.get("mode") != "create":
+            return row
+        page_id = inputs.get("page") or row["subject"]
+        record = self.page_record(page_id)
+        if record is None:
+            return row
+        inputs["mode"] = "update"
+        inputs["base_rev"] = record["rev"]
+        with self.conn:
+            self.conn.execute(
+                "UPDATE tasks SET inputs = ? WHERE id = ? AND state = 'queued'",
+                (json.dumps(inputs, ensure_ascii=False, sort_keys=True), row["id"]),
+            )
+        return self.task_row(row["id"]) or row
+
     def _claim_queued(self, kind, batch, tree=None, owner=""):
         sql = "SELECT rowid, * FROM tasks WHERE state = 'queued'"
         params = []
@@ -104,6 +135,7 @@ class TaskLeaseMixin:
         for row in rows:
             if len(claimed) >= batch:
                 break
+            row = self._repair_page_mode(row)
             reason = self.task_drift(row)
             if reason:
                 # 失效任务留在账本里作为历史，但不发出去。
@@ -186,13 +218,39 @@ class TaskLeaseMixin:
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def release_task(self, task_id):
+        """Hand a task back to the queue; only a leased task can be handed back.
+
+        A closed task has already written its result, so putting it back on the
+        queue would re-issue work whose page exists — every later submit is then
+        refused and the page stays frozen. The state check rides on the UPDATE so
+        a task claimed in between cannot be dragged back.
+        """
         row = self.task_row(task_id)
         if not row:
             raise WikiError("E_TASK_UNKNOWN", f"no task {task_id}", "run `next` to get a task id", 2)
-        with self.conn:
-            self.conn.execute(
-                "UPDATE tasks SET state = 'queued', lease_until = NULL WHERE id = ?", (task_id,)
+        if row["state"] == "queued":
+            return "queued"
+        if row["state"] != "leased":
+            raise WikiError(
+                "E_TASK_STALE",
+                f"task {task_id} is already {row['state']}; only a leased task goes back to the queue",
+                "run `next` for open work; a closed task is history and cannot be reopened",
+                3,
             )
+        with self.conn:
+            cursor = self.conn.execute(
+                "UPDATE tasks SET state = 'queued', lease_until = NULL "
+                "WHERE id = ? AND state = 'leased'",
+                (task_id,),
+            )
+        if cursor.rowcount == 0:
+            raise WikiError(
+                "E_TASK_STALE",
+                f"task {task_id} changed while it was being released",
+                "run `next` again and work the task it hands out",
+                3,
+            )
+        return "leased"
 
     def requeue_task(self, task_id, error=None):
         with self.conn:

@@ -15,6 +15,7 @@ from fixtures import write_topic, write_workflow
 # 引擎模块要等 support 把脚本目录加进 sys.path，因此排在 support 之后。
 import ledger
 import topics
+import wiki
 
 
 def view_dir_checks(ctx):
@@ -140,3 +141,62 @@ def view_definition_suite(ctx):
               data)
     finally:
         shutil.rmtree(custom, ignore_errors=True)
+
+
+def push_cost_checks(ctx):
+    """推送一遍观看区只扫一次账本：页数涨上去，成本跟着线性涨。"""
+    root = Path(tempfile.mkdtemp(prefix="llm-wiki-pushcost-"))
+    try:
+        engine = wiki.Wiki(root)
+        engine.ensure(push=False)
+        pages = 12
+        for index in range(pages):
+            meta = {
+                "title": f"页面 {index}",
+                "type": "concept",
+                "summary": f"第 {index} 页。",
+                "sources": [],
+                "links": [] if index == 0 else [f"page-{index - 1}"],
+            }
+            engine.write_rev(
+                f"page-{index}", meta,
+                "## 结论\n\n结论。\n\n## 要点\n\n- 一\n", "test",
+            )
+        scans = []
+        original = engine.all_pages
+
+        def counted():
+            scans.append(1)
+            return original()
+
+        engine.all_pages = counted
+        try:
+            before = engine.view_snapshot()
+            first = engine.sync_view()
+            second = engine.sync_view()
+        finally:
+            engine.all_pages = original
+        check(ctx.results, "one push scans the ledger a bounded number of times",
+              len(scans) <= 4, f"{len(scans)} scans for {pages} pages")
+        written = [event for event in first if event.endswith(" written")]
+        check(ctx.results, "the first push writes every page and the guide",
+              len(written) == pages and first[-1] == "README.md rewritten", first)
+        check(ctx.results, "a steady push only rewrites the guide",
+              second == ["README.md rewritten"], second)
+
+        after = engine.view_snapshot()
+        mismatched = []
+        for index in range(pages):
+            record = engine.page_record(f"page-{index}")
+            target = after["targets"][record["id"]]
+            if engine.view_relpath(record) != target or not (root / "wiki" / target).is_file():
+                mismatched.append(record["id"])
+            if before["targets"][record["id"]] != target:
+                mismatched.append(f"{record['id']} moved between snapshots")
+        check(ctx.results, "single-page naming agrees with the snapshot",
+              not mismatched, mismatched)
+        rendered = (root / "wiki" / after["targets"]["page-3"]).read_text(encoding="utf-8")
+        check(ctx.results, "snapshot links resolve to published files",
+              "[页面 2](页面%202.md)" in rendered, rendered)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)

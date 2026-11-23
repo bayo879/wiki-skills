@@ -172,11 +172,14 @@ def command_release():
     if not row:
         raise WikiError("E_TASK_UNKNOWN", f"no task {ARGS.id}", "run `next`", 2)
     held_by = wiki.lease_owner(ARGS.id)
-    wiki.release_task(ARGS.id)
-    summary = f"released {ARGS.id}"
-    if held_by:
-        # 释放是运维口子，谁的租约都能放回队列，但要说清放掉的是谁的。
-        summary += f" (was leased to {held_by})"
+    was = wiki.release_task(ARGS.id)
+    if was == "queued":
+        summary = f"{ARGS.id} was already queued; nothing to release"
+    else:
+        summary = f"released {ARGS.id}"
+        if held_by:
+            # 释放是运维口子，谁的租约都能放回队列，但要说清放掉的是谁的。
+            summary += f" (was leased to {held_by})"
     emit("release", wiki.root, summary, {"task": ARGS.id, "owner": held_by}, [])
     wiki.close()
     return 0
@@ -218,7 +221,7 @@ def command_sync():
     groups = {}
     for item in candidates:
         groups.setdefault(item["page"], []).append(item)
-    targets = wiki._view_targets(wiki.all_pages())
+    targets = wiki.view_names()["targets"]
     for page_id in sorted(groups):
         items = groups[page_id]
         if len(items) > 1:

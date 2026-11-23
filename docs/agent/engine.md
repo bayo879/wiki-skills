@@ -23,10 +23,11 @@ frontmatter 解析在 `frontmatter.py`，页面检索在 `search.py`，可执行
 | 工作区边界 | `workspace.py` | `WIKI_DIR`、`window_safe`、`inside_root`、`dry_store`；文件参数一律先过 `inside_root` |
 | 摄入与解析 | `ingest.py` | `extract_text`/`pdf_to_text`/`docx_to_text`/`html_to_text`、`decode_bytes`、`raw_facts`、`raw_body_digest`、`ingest_decision`；纯函数，不碰数据库；超限在 `read_bytes` 抛 |
 | frontmatter | `frontmatter.py` | `split_frontmatter`、`unquote_scalar`、`yaml_scalar`；页面渲染与工作流加载共用一套语法 |
-| 页面层 | `pages.py` 的 `PagesMixin` | `page_record`、`write_rev`、`rebuild_links`、`links_for`、`view_text`、`page_ids` |
+| 页面层 | `pages.py` 的 `PagesMixin` | `page_record`、`write_rev`、`rebuild_links`、`links_for`、`view_text`、`page_ids`、`view_relpath` |
+| 发布命名 | `view_naming.py` | `view_name`（标题→文件名）、`view_targets`（唯一的发布路径规则）、`names_from_ledger`（只取名、不算链接与状态）；纯计算，页面层与推送共用 |
 | 页面渲染 | `pages.py` 的 `render_page` | 依赖 `frontmatter.yaml_scalar`；`view_path`/`raw_of` 只在写观看区时传入，证据行链到 raw、raw 末尾追加原文来源段；改动一侧要同步另一侧 |
 | 页面检索 | `search.py` | `search_pages`、`search_pages_grouped`、`rank_key`、`snippet`；直读最新版行，只为返回项解析 links/status；只读 `Wiki`，不碰命令状态 |
-| 观看区与发布 | `view.py` 的 `sync_view`、`sync_view_file`、`render_view_readme`；`command_sync` 在 `cli/workspace.py` | 账本 → `<view>/pages`；`raw/` 由摄入维护；`workflows/`、`topics/`、`runs/` 是项目内容，引擎不覆盖、不删除；手改只告警，`sync` 回收 |
+| 观看区与发布 | `view.py` 的 `sync_view`、`sync_view_file`、`render_view_readme`；`command_sync` 在 `cli/workspace.py` | 账本 → `<view>/pages`；`raw/` 由摄入维护；`workflows/`、`topics/`、`runs/` 是项目内容，引擎不覆盖、不删除；手改只告警，`sync` 回收；`sync_view` 先出 `view_snapshot`，逐页渲染只读快照 |
 | 任务行 | `task/store.py` 的 `TaskStoreMixin` | 任务行、任务目录与 payload、查询预算与视图面；任务常量（`TASK_OPEN_STATES`、`TASK_LEASE_SECONDS`、`QUERY_*`）住在这个文件，其他任务模块从这里取 |
 | 任务排队 | `task/queue.py` 的 `TaskQueueMixin` | 入队、来源归属、链接预填、来源漂移判定与原文固定 |
 | 任务领取与租约 | `task/lease.py` 的 `TaskLeaseMixin` | 领取、租约归属（`task_leases`、`sweep_leases`、`lease_owner`）、树与批的排序、释放/过期/关闭；并发走同一条 CAS 约定 |
@@ -42,85 +43,27 @@ frontmatter 解析在 `frontmatter.py`，页面检索在 `search.py`，可执行
 | 账本组合根 | `ledger/__init__.py` | 只做组合与再导出：`Wiki` 由 `LedgerMixin`、`SourceMixin`、`RawMixin`、`PagesMixin`、`ViewMixin`、`TaskStoreMixin`、`TaskQueueMixin`、`TaskLeaseMixin` 组合，方法名与签名不变，外部只认 `Wiki` |
 | 安装自检 | `health.py` | 解释器、技能文件与模板、工作区可写、账本可读；`check` 只读深检，命令入口只跑安装级轻检（`require_install`） |
 
-## 表
-
-- `raws(id, name, path, parser, size, mtime, updated_at)`：`id` 是正文 sha256，一份正文一行
-- `sources(key, path, digest, size, mtime, raw_digest, raw_size, raw_mtime, raw, parser,
-  status, updated_at, raw_id, last_parsed_digest)`
-- `links(src, dst)`
-- `tasks(id, kind, subject, state, epoch, inputs, payload, last_error, attempts,
-  lease_until, created_at, closed_at)`
-- `task_sources(task_id, source_key)`
-- `page_revs(page, rev, meta, body, digest, render_digest, view_digest, view_path, origin,
-  accepted_at)`
-
-表结构每版固定，不写迁移：`ledger.ensure_columns` 遇到有数据的旧结构直接 `E_STATE` 拒绝；
-旧表全空时按当前 `SCHEMA_SQL` 重建那几张表（没有内容可保，不算迁移）。
+表结构与数据方向单列一页：[引擎数据与表结构](engine-data.md)：表是每版固定的，
+链路从源文件一路走到 `<view>/pages`，改 schema 或推送去向时读它。
 
 ## 不变量
 
-存储、页面、raw、任务与并发的存储不变量单列一页：[引擎不变量](engine-invariants.md)。
-改账本、页面、raw、任务或锁之前先读那一页，`第 N 条` 的编号都指那里。
+不变量按主题分两页：账本、修订、校验与观看区推送在
+[引擎不变量：账本与页面](engine-invariants.md)（1–10 条），工作区边界、只读输入、route
+检索、任务目录与写命令锁在[引擎任务与并发不变量](engine-task-invariants.md)（11–18 条）。
+改账本、页面、raw、任务或锁之前先读对应那一页，`第 N 条` 的编号在两页里连续。
 
 ## 锁的分层现状（2026-11-20）
 
 普通 `query`（文本检索、`--page`）已按只读快照落地：`Wiki.open_readonly` 用
 `mode=ro` + `query_only` 打开账本，不执行 `ensure(push=True)`/`sync_view`，不创建
 `.wiki/lock`，也不创建 `.wiki/`；`.wiki/wiki.db` 不存在或 schema 缺列时报 `E_STATE`。
-它不进入第 18 条的整命令工作区锁；`query --task` 仍因写 `queries.jsonl` 保留锁。
+它不进入[第 18 条](engine-task-invariants.md)的整命令工作区锁；`query --task` 仍因写
+`queries.jsonl` 保留锁。
 
 更长期的方向尚未实现：任务租约带进程身份、心跳与 epoch fencing，互斥粒度缩到任务树/
 共享资源，观看区推送收敛为单写者。第 18 条仍是写命令的实际行为，决策见
 `docs/agent/development-decisions.md`。
-
-## 数据方向
-
-```text
-源文件 → scan_files → extract_text → <view>/raw/<key>-<digest>.md（含原文来源段）+ sources 行
-                                        ↓ enqueue route 任务
-route 载荷 → 校验 → 页面任务（new/merge）或来源结算（skip）
-page 载荷 / page link / page import / page link --repair → 校验 → page_revs + links → 推送
-→ <view>/pages 副本
-
-<view>/workflows/<id>/WORKFLOW.md ──query/scan──→ 工作流命中（只读，不落盘）
-                                        └─workflow load→ 全文 + 分类型步骤 + resources
-<root>/workflows/<id>/WORKFLOW.md ──legacy 兜底──┘
-
-<view>/topics/*.md ──query/scan──→ topics 命中（只读，不落盘）
-<root>/topics/*.md ──legacy 兜底──┘
-```
-
-`raw` 文件名取来源 basename，同名按 `-2`、`-3` 顺延，不跟正文摘要走；`sources.raw` 存相对
-路径。一份正文一行 `raws`：手改按整份正文采纳，挂载它的 `sources` 一起换到新摘要，文件留在
-原路径。raw 末尾的 `## 原文来源` 段是渲染层生成的导航，不是原文：`split_provenance` 在
-`body_digest`/`raw_body_digest` 前剥掉它，所以补链接、换挂载路径都不会让引用页 stale；
-`ingest` 末尾的 `refresh_raw_provenance` 只给缺段的旧 raw 补一次，已有段的文件不重排。
-
-`links` 是 `page_revs.meta` 里的页面 id 数组，并镜像到 `links` 表；`write_rev` 按 meta 重建，
-不再从 body 的 `[[...]]` 或 `## 关联` 段解析。观看区由 `links_for` 取出链与入链，渲染成一个
-`## 关联` 段，每行是 `[目标页标题](相对路径)`（账本只存 id，标题和路径由 `render_page`
-的 `page_of`/`view_path` 现算）；正文里的该段在提交与推送时剥掉。`page link` 与
-`page import` 的 `links` 走同一套 `check_links`/`write_rev`；`page link` 成功后立即
-`sync_view`，不等下一个命令。
-
-`page link --repair` 是唯一的推断式补链：把 `meta.sources` 经 `sources.raw` 归并到同一条
-原始正文，同组页两两配对，
-已有任一方向就跳过，每对只加小 id → 大 id 一条；`--dry-run` 不写修订。它只补缺边，不改变
-已有方向，也不把正文 `[[...]]` 变成第二套边。
-
-`sync` 回收观看区时先剥掉关系段，再解析末尾证据段：关系段渲染在证据之后，若先解析证据，
-带关联的页面会把证据块当正文收进来、下次推送再追加一份。重复的证据段也会在回收时一并
-剥掉，只保留最后一份。证据行兼容旧式 ``- `source`：quote`` 和新式
-``- [`raw`](target)（`source`）：quote``；后者从括号里的 code span 取 source key，链接本身
-不参与账本。
-
-观看区 `pages/` 是账本的唯一页面落盘副本（按标题命名，`view_digest` 记录上次推送的
-字节）；手改过的副本不覆盖，`sync` 收成新修订后才恢复推送。`sync` 只认
-`<view>/pages/**/*.md`。
-
-`next` 只输出 `{id, brief, template, work}`；`epoch`、`lease_until`、`attempts` 留在账本里。
-`submit` 的 `--epoch` 只是兼容旧脚本的可选项，正常路径不要求。任务包由 `tasks.py` 生成，
-改任务设计时只改这一处，不要在 `SKILL.md` 里补流程说明。
 
 ## 改动检查表
 
@@ -140,9 +83,12 @@ page 载荷 / page link / page import / page link --repair → 校验 → page_r
   `SCRIPT_FILES`、`tests/selftest.py`；保持 `ingest` 跳过 `topics/`、`query` 只带话题。
 - 改观看区或发布：同步 `docs/readme/cli.md`、`README.md`、
   `docs/readme/design-principles.md`、`SKILL.md`、`tests/selftest.py`；保持 `sync` 只回收、
-  推送只发生在命令入口，且观看区目录名始终跳过扫描。
+  推送只发生在命令入口，且观看区目录名始终跳过扫描。推送成本要随页数线性：命名与关联
+  链接目标在 `view_snapshot` 里一次算好，别在渲染里 `all_pages()`，也别重写发布路径规则
+  （守卫：`checks_views.push_cost_checks`）。
 - 改表结构：同步 `ledger.REQUIRED_COLUMNS`、`ledger.TABLES` 与本文件的表清单；有数据的旧库
   由 `ledger.ensure_columns` 直接 `E_STATE` 拒绝，全空的旧表按新结构重建，不写迁移。
+- 改表清单：同步 [引擎数据与表结构](engine-data.md) 的「表」一节。
 - 改渲染：`render_page` 与 `split_frontmatter` 必须能往返；跑 `tests/selftest.py` 的
   import/restore 用例。
 - 改任务：并发前提是单写者；不要为了"更快"去掉提交前的状态与租约检查。

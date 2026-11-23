@@ -17,6 +17,9 @@ TMP_SUBDIR = "tmp"
 LOCK_NAME = "lock"
 LOCK_WAIT_SECONDS = 5.0
 LOCK_POLL_SECONDS = 0.05
+# `os.kill(pid, 0)` 只在 POSIX 上能安全回答「还活着吗」；其他平台一律视为未知，
+# 陈旧判定退回时间阈值。
+LOCK_LIVENESS_PROBE = os.name == "posix"
 # Windows 没有安全的进程存活探测：崩掉的锁只能靠时间判断，宁可长一点。
 LOCK_STALE_SECONDS = 30 * 60
 # 锁里读不出持有者身份（旧版本遗留的空锁，或文件系统不支持硬链接时的兜底窗口）
@@ -114,6 +117,15 @@ def _read_lock_pid(path):
 
 
 def lock_is_stale(path, stat=None):
+    """Whether the lock's owner is gone.
+
+    Liveness comes first: a lock whose recorded pid still runs is held, however
+    old the file is — a long ingest or a slow submit can legitimately run past
+    any age threshold, and breaking its lock would let two writers in. Age is
+    only the fallback for locks that cannot be judged by pid: no readable owner
+    record (old versions, or a filesystem without hard links) and platforms
+    where probing a process is unsafe.
+    """
     if stat is None:
         try:
             stat = os.lstat(path)
@@ -122,16 +134,20 @@ def lock_is_stale(path, stat=None):
     if not S_ISREG(stat.st_mode):
         return False
     age = time.time() - stat.st_mtime
-    if age > LOCK_STALE_SECONDS:
-        return True
     try:
         pid = _read_lock_pid(path)
     except OSError:
-        return True
+        # 读不出内容（权限、I/O 错误）：当成没有身份记录，交给时间兜底。
+        return age > LOCK_STALE_SECONDS
     if pid is None:
         # 没有身份记录不等于没人持有：先给创建者宽限期，别把刚建好的锁删掉。
         return age > LOCK_EMPTY_GRACE_SECONDS
-    return pid <= 0 or not _pid_alive(pid)
+    if pid <= 0:
+        return True
+    if not LOCK_LIVENESS_PROBE:
+        # 平台不支持安全判活（见 `_pid_alive`），只能按时间兜底。
+        return age > LOCK_STALE_SECONDS
+    return not _pid_alive(pid)
 
 
 def _lstat_or_none(path):
@@ -218,6 +234,7 @@ def workspace_lock(root, wait=None):
             section="工作区不可写",
         ) from error
     deadline = time.monotonic() + (LOCK_WAIT_SECONDS if wait is None else wait)
+    holder = None
     while True:
         # 锁已存在时先不建临时文件：直接进占用分支，才能把“删不掉的陈旧锁”报成
         # E_STATE，而不是把目录不可写误报成 E_HEALTH。
@@ -236,14 +253,23 @@ def workspace_lock(root, wait=None):
                         section="工作区不可写",
                     ) from error
             else:
+                # 记住自己发布的那个文件：交出锁时只能删它，不能删别人接管后的新锁。
+                holder = _lstat_or_none(path)
                 break
 
         # 先看时限：锁一直存在时，任何后续分支都不能绕过 deadline。
         if time.monotonic() >= deadline:
+            try:
+                holder_pid = _read_lock_pid(path)
+            except OSError:
+                holder_pid = None
+            who = f"pid {holder_pid}" if holder_pid and holder_pid > 0 else "owner unknown"
             raise WikiError(
                 "E_BUSY",
-                "another wiki process is working in this workspace",
-                "wait for it to finish; if it crashed, delete .wiki/lock",
+                f"another wiki process is working in this workspace ({who})",
+                # 判活是引擎的事：持有者死了下一条命令自动接管，不需要谁来判断或手删。
+                "wait for it to finish; a lock left by a dead process is taken over "
+                "automatically, so nothing here needs deleting by hand",
                 4,
             )
 
@@ -265,7 +291,8 @@ def workspace_lock(root, wait=None):
             raise WikiError(
                 "E_STATE",
                 f"workspace lock is not a regular file: {path}",
-                "remove .wiki/lock if no wiki process is running",
+                "inspect it after checking nothing else uses this workspace: the engine "
+                "will not read or delete a lock that is not a regular file",
                 3,
                 section="工作区被占用",
             )
@@ -295,8 +322,8 @@ def workspace_lock(root, wait=None):
             except OSError as error:
                 raise WikiError(
                     "E_STATE",
-                    f"cannot remove stale workspace lock: {error}",
-                    "fix the lock file permissions or remove .wiki/lock manually",
+                    f"the lock's owner is gone but {path.name} cannot be removed: {error}",
+                    "fix the file permissions or the read-only mount so it can be deleted",
                     3,
                     section="工作区被占用",
                 ) from error
@@ -307,7 +334,14 @@ def workspace_lock(root, wait=None):
     try:
         yield
     finally:
-        try:
-            path.unlink()
-        except OSError:
-            pass
+        current = _lstat_or_none(path)
+        # 锁已经不是我们发布的那一个，说明中途被接管过：别删掉新持有者的锁。
+        # 这里不能用 return 提前退出——在生成器的 finally 里 return 会吞掉 with 体内的异常。
+        ours = holder is None or current is None or (
+            (current.st_dev, current.st_ino) == (holder.st_dev, holder.st_ino)
+        )
+        if ours:
+            try:
+                path.unlink()
+            except OSError:
+                pass

@@ -48,6 +48,7 @@ def command_ingest():
     seen = set()
     fresh, unchanged, unsupported, oversize, failed, queued = [], [], [], [], [], []
     restored = []
+    cited = None  # 只有恢复类来源才需要「有没有页面引用」，整轮扫一次即可
     for path in files:
         key = norm_key(path.relative_to(wiki.scan_root))
         seen.add(key)
@@ -92,7 +93,9 @@ def command_ingest():
         if action in ("skip", "bookkeep_raw", "bookkeep_source"):
             # 不解析、不写原文：只把账本对齐到磁盘上的事实。
             if action == "skip" and row["status"] == "missing":
-                wiki.set_source_status(key, "pending" if not _cites(wiki, key) else "done")
+                if cited is None:
+                    cited = cited_keys(wiki)
+                wiki.set_source_status(key, "pending" if key not in cited else "done")
                 restored.append(key)
                 continue
             unchanged.append(key)
@@ -276,5 +279,9 @@ def command_ingest():
     return 1 if (failed or oversize) else 0
 
 
-def _cites(wiki, key):
-    return any(key in record["meta"].get("sources", []) for record in wiki.all_pages())
+def cited_keys(wiki):
+    """Every source key cited by some page, from one ledger scan."""
+    found = set()
+    for record in wiki.all_pages():
+        found.update(record["meta"].get("sources") or [])
+    return found

@@ -7,7 +7,8 @@ from pathlib import Path
 
 import workflows
 from errors import WikiError
-from pages import EVIDENCE_HEADING, meta_mismatch, split_evidence, split_relations, view_name
+from pages import EVIDENCE_HEADING, meta_mismatch, split_evidence, split_relations
+from view_naming import page_names_from, view_targets
 from util import digest_text, norm_key, write_atomic
 from workspace import window_safe
 
@@ -143,38 +144,35 @@ class ViewMixin:
         # raw/ 由 ingest 维护：这里只保证目录存在，绝不写、删其中任何文件。
         self.publish_raw_dir.mkdir(parents=True, exist_ok=True)
         records = self.all_pages()
-        self._sync_view_pages(events, records)
+        self._sync_view_pages(events, records, self.view_snapshot(records))
         write_atomic(self.publish_dir / "README.md", render_view_readme(self, records))
         events.append("README.md rewritten")
         return events
 
-    def _view_targets(self, records):
-        """Publish path per page for one snapshot; same rules as view_relpath."""
-        shared = {}
-        for record in records:
-            key = (record["meta"].get("type"),
-                   view_name(record["meta"].get("title"), record["id"]))
-            shared[key] = shared.get(key, 0) + 1
-        targets = {}
-        for record in records:
-            meta = record["meta"]
-            base = view_name(meta.get("title"), record["id"])
-            relpath = f"pages/{meta['type']}/{base}.md"
-            taken = shared[(meta.get("type"), base)] > 1 or (
-                (self.publish_dir / relpath).exists() and record["view_path"] != relpath
-            )
-            if taken:
-                relpath = f"pages/{meta['type']}/{base} ({record['id']}).md"
-            targets[record["id"]] = relpath
-        return targets
+    def view_snapshot(self, records=None):
+        """Everything one push needs, computed once.
 
-    def _sync_view_pages(self, events, records):
+        Naming and the page-of map behind relation links are snapshot-wide facts.
+        Resolving them inside the per-page renderer made the push cubic in the
+        number of pages: every page rescanned every page.
+        """
+        if records is None:
+            records = self.all_pages()
+        names = page_names_from(records)
+        targets = view_targets(self.publish_dir, names)
+        return {
+            "records": records,
+            "targets": targets,
+            "page_of": self.view_page_of(names, targets),
+        }
+
+    def _sync_view_pages(self, events, records, view):
         """Publish every page; a hand-edited copy is skipped, never overwritten."""
         base = self.publish_dir.resolve()
-        targets = self._view_targets(records)
+        targets = view["targets"]
         for record in records:
             target = targets[record["id"]]
-            desired = self.view_text(record, self.view_repo_path(target))
+            desired = self.view_text(record, self.view_repo_path(target), view=view)
             target_digest = digest_text(desired)
             published = record["view_path"]
             known = record["view_digest"]

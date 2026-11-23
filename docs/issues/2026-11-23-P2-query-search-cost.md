@@ -97,6 +97,20 @@ Python 3.15 / SQLite 3.54.1 / macOS）：
 `tests/selftest.py` 368/368 通过；50 页真实库 `query 会议` 90→70 ms。用户报告 5–6 秒的库
 尚未复测，若仍慢则继续按候选方案 2/3 处理。
 
+## 追加（2026-11-23）：5–6 秒的主因不在检索路径
+
+排查显示，`query` 本身在 150 页账本上仍是 90 ms，慢的是**每条命令入口的观看区推送**：
+`view_text` 逐页渲染时又对整个账本 `all_pages()`，`view_relpath` 内部再扫一遍，n 页变成
+n×n×4n 次 SQL。实测 `status --json`：20 页 0.23 s、100 页 18 s、150 页 59 s（约 n^2.9），
+60 页正好落在 5 s 附近，与用户报的 5–6 秒吻合；`query --task` 走 `open_wiki()` 会推送，
+所以看起来“query 慢”。
+
+已修：推送以 `view_snapshot()` 为唯一输入（`all_pages` 一次、命名与 page_of 各算一次），
+命名规则收敛到 `view_targets()` 一处；`ingest` 里按来源重扫 `_cites` 也改成整轮扫一次
+（`cited_keys`）。同一账本实测 100 页 18→0.14 s、150 页 59→0.16 s。明细见
+`docs/agent/engine-invariants.md` 第 9 条，回归守卫是 `tests/checks_views.py` 的
+`push_cost_checks`。因此本 issue 剩下的验收只在真实库上确认体感，不再需要方案 2/3 兜底。
+
 ## 待确认与验收条件
 
 - [x] 确认优先解决耗时还是命中质量（排序、覆盖），以及目标规模（页数、单页大小）。

@@ -1,4 +1,4 @@
-"""知识页的文本层：文件名、渲染、证据切分与发布失配判定。"""
+"""知识页的文本层：渲染、证据切分、发布失配判定与观看区渲染。"""
 
 from __future__ import annotations
 
@@ -12,11 +12,8 @@ from util import (
     PROVENANCE_HEADING, PROVENANCE_MARKER, digest_text, norm_key, now_iso,
     split_provenance,
 )
-
-
-VIEW_NAME_LIMIT = 60
-
-VIEW_NAME_BAD = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f-\x9f]')
+# view_name 经这一层再出口给 wiki.py（`from pages import view_name` 的旧位置）。
+from view_naming import names_from_ledger, page_names_from, view_name, view_targets
 
 EVIDENCE_HEADING = "## 证据"
 
@@ -86,16 +83,6 @@ def split_relations(body):
                 continue
         kept.append(line)
     return "\n".join(kept).rstrip()
-
-
-def view_name(title, page_id):
-    """Filesystem-safe page name for the published view tree."""
-    text = VIEW_NAME_BAD.sub("-", str(title or ""))
-    text = re.sub(r"\s+", " ", text)
-    text = text.strip(" .-")
-    if len(text) > VIEW_NAME_LIMIT:
-        text = text[:VIEW_NAME_LIMIT].strip(" .-")
-    return text or page_id
 
 
 def render_page(meta, body, aliases=None, links=None, view_path=None, raw_of=None,
@@ -327,50 +314,59 @@ class PagesMixin:
 
     def view_relpath(self, record):
         """Publish path for one page record, relative to the publish dir."""
-        meta = record["meta"]
-        page_id = record["id"]
-        base = view_name(meta.get("title"), page_id)
-        relpath = f"pages/{meta['type']}/{base}.md"
-        collision = False
-        for other in self.all_pages():
-            if other["id"] == page_id:
-                continue
-            if other["meta"].get("type") != meta.get("type"):
-                continue
-            if view_name(other["meta"].get("title"), other["id"]) == base:
-                collision = True
-                break
-        if not collision:
-            row = self.latest_rev_row(page_id)
-            stored = row["view_path"] if row else ""
-            collision = (
-                (self.publish_dir / relpath).exists() and stored != relpath
-            )
-        if collision:
-            relpath = f"pages/{meta['type']}/{base} ({page_id}).md"
-        return relpath
+        names = names_from_ledger(self.conn)
+        if not any(item["id"] == record["id"] for item in names):
+            # 还没进账本的记录（预览、刚组装好的新页）也要能算出一个名字。
+            names = names + page_names_from([record])
+        return view_targets(self.publish_dir, names)[record["id"]]
+
+    def view_names(self, record=None):
+        """Naming-only snapshot: right paths and titles, one query.
+
+        A push renders every page and needs records too (`view_snapshot`); a
+        single page (sync recovery, import, `page link`) only needs names, and
+        resolving `all_pages` per page would make loops over files quadratic
+        again.
+        """
+        names = names_from_ledger(self.conn)
+        if record is not None and not any(item["id"] == record["id"] for item in names):
+            names = names + page_names_from([record])
+        targets = view_targets(self.publish_dir, names)
+        return {"targets": targets, "page_of": self.view_page_of(names, targets)}
+
+    def view_page_of(self, names, targets):
+        """Relation link targets: title and repo path per page, from one snapshot."""
+        return {
+            item["id"]: (item["title"] or item["id"], self.view_repo_path(targets[item["id"]]))
+            for item in names
+        }
 
     def view_repo_path(self, target):
         """A publish-dir-relative path as repo-relative, for link targets."""
         return norm_key(self.publish_dir.relative_to(self.root) / target)
 
-    def view_text(self, record, view_path=None):
+    def view_text(self, record, view_path=None, view=None):
         """Page text as published in the view tree: same template, id alias.
 
         Relations are outgoing and incoming edges mixed together: a reader who
         lands on an older page still sees newer pages that point at it. When
         ``view_path`` is known, evidence also links to the raw copy and source,
-        giving the reader a clickable page → raw → source chain.
+        giving the reader a clickable page → raw → source chain. Pass ``view``
+        from `view_snapshot` when rendering many pages in one push; without it
+        this builds the naming-only snapshot for the single call.
         """
         outgoing, incoming = self.links_for(record["id"])
         links = sorted(set(outgoing) | set(incoming))
-        path = view_path or self.view_repo_path(self.view_relpath(record))
-        page_of = {}
-        for other in self.all_pages():
-            other_path = self.view_repo_path(self.view_relpath(other))
-            page_of[other["id"]] = (
-                other["meta"].get("title") or other["id"], other_path,
-            )
+        if view is None:
+            view = self.view_names(record)
+        entry = view["page_of"].get(record["id"])
+        if view_path:
+            path = view_path
+        elif entry is not None:
+            path = entry[1]
+        else:
+            path = self.view_repo_path(self.view_relpath(record))
+        page_of = view["page_of"]
         raw_of = {}
         for key in record["meta"].get("sources") or []:
             row = self.source_row(key)
@@ -381,9 +377,15 @@ class PagesMixin:
             view_path=path, raw_of=raw_of, page_of=page_of,
         )
 
-    def write_rev(self, page, meta, body, origin):
+    def _prepared(self, page, meta, body):
+        """Normalize one revision exactly as it is stored, without writing it.
+
+        `write_rev` and `rev_digest` must agree byte for byte: the digest is what
+        tells a replayed submit (page already holds this text) apart from a real
+        conflict (somebody else wrote the page), and only the first may close a
+        task quietly.
+        """
         record = self.page_record(page)
-        rev = (record["rev"] if record else 0) + 1
         body = split_relations(body)
         meta = dict(meta)
         meta["id"] = page
@@ -399,12 +401,6 @@ class PagesMixin:
         }
         meta["updated"] = date.today().isoformat()
         meta["status"] = self.computed_status(meta)
-        text = render_page(meta, body)
-        render_digest = digest_text(text)
-        # R1：view_digest/view_path 是"上一次发布出去的事实"，不是本行文本的摘要。
-        # 新行先继承上一版；只有 sync_view 把文件写成功之后才改它。
-        view_digest = record["view_digest"] if record else ""
-        view_path = record["view_path"] if record else ""
         canonical = json.dumps(
             {
                 "title": meta.get("title"),
@@ -419,6 +415,25 @@ class PagesMixin:
             sort_keys=True,
             ensure_ascii=False,
         )
+        return record, meta, body, digest_text(canonical)
+
+    def rev_digest(self, page, meta, body):
+        """The digest this revision would get, without writing it."""
+        return self._prepared(page, meta, body)[3]
+
+    def latest_digest(self, page):
+        row = self.latest_rev_row(page)
+        return (row["digest"] or "") if row else ""
+
+    def write_rev(self, page, meta, body, origin):
+        record, meta, body, digest = self._prepared(page, meta, body)
+        rev = (record["rev"] if record else 0) + 1
+        text = render_page(meta, body)
+        render_digest = digest_text(text)
+        # R1：view_digest/view_path 是"上一次发布出去的事实"，不是本行文本的摘要。
+        # 新行先继承上一版；只有 sync_view 把文件写成功之后才改它。
+        view_digest = record["view_digest"] if record else ""
+        view_path = record["view_path"] if record else ""
         with self.conn:
             self.conn.execute(
                 """
@@ -429,7 +444,7 @@ class PagesMixin:
                 """,
                 (
                     page, rev, json.dumps(meta, ensure_ascii=False, sort_keys=True),
-                    body, digest_text(canonical), render_digest, view_digest, view_path,
+                    body, digest, render_digest, view_digest, view_path,
                     origin, now_iso(),
                 ),
             )

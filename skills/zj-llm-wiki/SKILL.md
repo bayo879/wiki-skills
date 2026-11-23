@@ -68,7 +68,8 @@ description: 当用户以 `wiki:` 或 `workflow:` 开头下达任务，或要把
 技能装在项目里还是全局技能目录，不改变这条规则：**所有 wiki 操作都以会话工作区为根目录**。
 
 - 命令一律在工作区根目录执行；不要 `cd` 到工作区外。`--root` 只接受当前目录或它下面的
-  子目录，指向区外会被拒绝。
+  子目录，指向区外会被拒绝。输出信封的 `root` 是解析后的绝对根目录，可用来确认这次命令
+  用的是哪个工作区。
 - 资料在工作区外时，停下来让用户把那个目录作为工作区打开，或复制进来；不要跨区扫描、
   读取或写入。
 - 草稿、任务目录、导出与临时文件都放 `<root>/.wiki/` 下：`.wiki/drafts/`、
@@ -218,7 +219,12 @@ python3 <skill>/scripts/wiki.py query --page <page-id> --json
 ## 观看区
 
 命令会在根目录维护一份给人看的产出 `<view>/`（默认 `wiki/`，由 `.wiki/wiki.json` 的
-`publish.dir` 指定；`publish` 段只有 `dir` 与 `enabled`，一般不需要动）。目录与所有权：
+`publish.dir` 指定；`publish` 段只有 `dir` 与 `enabled`，一般不需要动）。
+
+具体路径：`<root>` 是执行命令的当前目录，输出信封的 `root` 是解析后的绝对路径；`<view>` 是
+`<root>/<publish.dir>`。不确定时看 `workflow list --json` 的 `data.root`（默认 `wiki/workflows`），
+它不受发布开关影响；`query --page` 的 `path` 也是观看区相对路径，但发布关闭时退回 `page:<id>`。
+目录与所有权：
 
 - `pages/`：按账本推送的知识页，按 `<type>/<标题>.md` 命名；手改不会覆盖，只会告警。
   证据段每行是标准 Markdown 链接：先链到 raw 副本，括号里保留来源 key。
@@ -230,7 +236,8 @@ python3 <skill>/scripts/wiki.py query --page <page-id> --json
 - `runs/`：工作流产物，按 `workflows/<id>/<task>/` 分目录；引擎不覆盖、不删除。
 
 `workflow list` 的 `origin` 标出项目条目来自 `view` 还是 `legacy`；`path` 是工作区相对路径，
-观看区版以 `wiki/` 开头，旧根兜底以 `workflows/` 开头。`publish.dir` 改名等于换观看区，
+观看区版以 `<view>/` 开头（`publish.dir`，默认 `wiki/`），旧根兜底以 `workflows/` 开头。
+`publish.dir` 改名等于换观看区，
 定义、话题和产物不会自动搬迁，先手动移动再改配置；整目录删除会连这些项目内容一起丢。
 
 不需要为了交付结果去动观看区；`next`/`submit` 正常跑完，下一次命令会自动推送。只有用户
@@ -316,10 +323,10 @@ python3 <skill>/scripts/wiki.py workflow load "<工作流>" --json
 - 返回 `E_TASK_STALE` 表示任务已被领取、关闭或页面已更新；重新 `next`，不要复用旧 payload。
 - 返回 `E_INGEST_BUSY`（`next`、`ingest`）表示别的会话正在摄入并占着队列：立刻停止，不要重试、不要等待。
 - 返回 `E_TASK_FOREIGN` 表示任务记在别的会话名下：不要提交，也不要抢过来，交给领取它的会话。
-- 返回 `E_BUSY` 表示另一个 wiki 进程正在这个工作区写账本：等它结束再重试，不要删
-  `.wiki/lock` 抢跑（只有确认它已崩溃时才删）。返回 `E_STATE` 表示 `.wiki/lock` 不是
-  普通文件或陈旧锁删不掉：不要读这个路径，先确认没有进程在跑，再按 `error.next` 删除或
-  修权限。
+- 返回 `E_BUSY` 表示另一个 wiki 进程正在这个工作区写账本：等它结束再重试。持有进程死掉
+  留下的锁由下一条命令自动接管，不要删 `.wiki/lock` 抢跑，也不需要你去判断它是不是活的。
+  返回 `E_STATE` 表示 `.wiki/lock` 不是普通文件，或持有者已死但文件删不掉（权限、只读挂载）：
+  这时不要读这个路径，按 `error.next` 交给用户处理。
 - 不要绕过校验，也不要直接改 `.wiki/` 下的文件来“修好”它。
 
 ## 不做

@@ -14,10 +14,111 @@ import tempfile
 import time
 from pathlib import Path
 
-from support import check, route_query, run
+from support import check, payload_file, route_query, run
 
 # 引擎模块要等 support 把脚本目录加进 sys.path，因此排在 support 之后。
 import workspace
+
+
+def terminal_states(ctx):
+    """Closed tasks stay closed, and a create task whose page exists still lands.
+
+    The old failure was a loop with no exit: `release` accepted a closed task,
+    put it back on the queue, and every re-issued submit died on
+    `E_PAGE_CONFLICT` because the page it was told to create was already there.
+    The tree stayed open, so `next` kept handing out that one task and the whole
+    ingestion pipeline stopped behind it.
+    """
+    root = Path(tempfile.mkdtemp(prefix="llm-wiki-terminal-"))
+    db = root / ".wiki" / "wiki.db"
+
+    def task_inputs(task_id):
+        conn = sqlite3.connect(db)
+        try:
+            row = conn.execute("SELECT state, inputs FROM tasks WHERE id = ?",
+                               (task_id,)).fetchone()
+        finally:
+            conn.close()
+        return row[0], json.loads(row[1])
+
+    def requeue(task_id, **overrides):
+        conn = sqlite3.connect(db)
+        try:
+            row = conn.execute("SELECT inputs FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            inputs = json.loads(row[0])
+            inputs.update(overrides)
+            conn.execute(
+                "UPDATE tasks SET state = 'queued', lease_until = NULL, closed_at = NULL, "
+                "epoch = epoch + 1, inputs = ? WHERE id = ?",
+                (json.dumps(inputs, ensure_ascii=False, sort_keys=True), task_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    try:
+        (root / "a.md").write_text("# 终态\n\n已完成的页面不该被拉回队列。\n", encoding="utf-8")
+        run(root, "ingest")
+        route = run(root, "next", "--kind", "route", "--batch", "1")["data"]["tasks"][0]
+        route_query(root, route, "终态")
+        key = route["work"]["sources"][0]["key"]
+        run(root, "submit", route["id"], "--payload", payload_file(root, "route.json", {"decisions": [
+            {"source": key, "action": "new", "page": "terminal-page", "title": "终态页",
+             "type": "concept", "reason": "验证任务终态"}]}))
+        task = run(root, "next", "--kind", "page", "--batch", "1")["data"]["tasks"][0]
+        payload = {
+            "page": "terminal-page", "title": "终态页", "type": "concept",
+            "summary": "验证任务终态。", "links": [],
+            "body": "## 结论\n\n已完成的页面不该被拉回队列。\n\n## 要点\n\n终态任务不进队列。\n",
+            "evidence": [{"source": key, "quote": "已完成的页面不该被拉回队列"}],
+            "boundaries": {"covered": "任务终态", "not_covered": "其他"},
+        }
+        page_payload = payload_file(root, "page.json", payload)
+        written = run(root, "submit", task["id"], "--payload", page_payload)
+        check(ctx.results, "terminal fixture writes rev 1", written["data"]["rev"] == 1, written)
+
+        refused = run(root, "release", task["id"], expect=3)
+        check(ctx.results, "release refuses a closed task",
+              refused.get("error", {}).get("code") == "E_TASK_STALE", refused)
+        state = task_inputs(task["id"])[0]
+        check(ctx.results, "a refused release leaves the task closed", state == "accepted", state)
+
+        # 崩溃窗口：修订已写入，任务没关成。旧版本重发它就撞 E_PAGE_CONFLICT，
+        # 现在必须按「更新页面的 rev 1」重新发出，并且不能卡住整棵任务树。
+        requeue(task["id"])
+        again = run(root, "next", "--kind", "page", "--batch", "1")["data"]["tasks"][0]
+        mode, inputs = task_inputs(again["id"])
+        check(ctx.results, "a create task whose page exists is re-issued as an update",
+              again["id"] == task["id"] and inputs.get("mode") == "update"
+              and inputs.get("base_rev") == 1 and mode == "leased", inputs)
+
+        replayed = run(root, "submit", again["id"], "--payload", page_payload)
+        check(ctx.results, "resubmitting the published revision closes the task without a new rev",
+              replayed["data"]["rev"] == 1 and "replay" in replayed["summary"], replayed)
+
+        # 老版本留下的 create 僵尸任务（页面已存在且内容不同）：同样要变成 update，
+        # 写入 rev 2，而不是让这个工作区永远只能手改数据库。
+        requeue(task["id"], mode="create")
+        reclaimed = run(root, "next", "--kind", "page", "--batch", "1")["data"]["tasks"][0]
+        updated = {**payload,
+                   "body": "## 结论\n\n已完成的页面不该被拉回队列，也不该卡死。\n\n"
+                           "## 要点\n\n终态任务不进队列。\n",
+                   "evidence": [{"source": key, "quote": "已完成的页面不该被拉回队列"}]}
+        rev2 = run(root, "submit", reclaimed["id"], "--payload",
+                   payload_file(root, "page-update.json", updated))
+        check(ctx.results, "a stale create task still writes the page as an update",
+              rev2["data"]["rev"] == 2, rev2)
+        check(ctx.results, "the recovered tree leaves no open page task",
+              task_inputs(task["id"])[0] == "accepted", task_inputs(task["id"])[0])
+
+        (root / "c.md").write_text("# 后续来源\n\n流水线不再被僵尸任务钉住。\n", encoding="utf-8")
+        run(root, "ingest")
+        fresh = run(root, "next", "--kind", "route", "--batch", "1")["data"]["tasks"]
+        check(ctx.results, "ingestion continues after a recovered task",
+              len(fresh) == 1
+              and [item["key"] for item in fresh[0]["work"]["sources"]] == ["c.md"], fresh)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def task_locks(ctx):
@@ -124,8 +225,23 @@ def task_locks(ctx):
             busy = run(task_root, "status", expect=4)
         finally:
             holder.wait()
-        check(ctx.results, "a held lock returns E_BUSY",
-              busy.get("error", {}).get("code") == "E_BUSY", busy)
+        # 报错要说清是谁占着：判断锁是不是活的由引擎做，调用方只需要知道等谁。
+        check(ctx.results, "a held lock returns E_BUSY naming the holder",
+              busy.get("error", {}).get("code") == "E_BUSY"
+              and f"pid {holder.pid}" in (busy.get("error", {}).get("message") or ""),
+              busy.get("error"))
+        # 判活优先于年龄：持锁进程还在，锁再老也不能抢——长 ingest、慢提交都会超过阈值。
+        lock.write_text(f"{os.getpid()} {int(time.time())}\n", encoding="utf-8")
+        aged_holder = time.time() - (workspace.LOCK_STALE_SECONDS + 60)
+        os.utime(lock, (aged_holder, aged_holder))
+        started = time.monotonic()
+        long_busy = run(task_root, "status", expect=4, timeout=20)
+        check(ctx.results, "a long-held lock with a live owner is not taken over",
+              long_busy.get("error", {}).get("code") == "E_BUSY"
+              and f"pid {os.getpid()}" in (long_busy.get("error", {}).get("message") or "")
+              and lock.exists() and time.monotonic() - started >= 4.5,
+              (long_busy, lock.exists()))
+
         lock.write_text("999999", encoding="utf-8")
         taken = run(task_root, "status")
         check(ctx.results, "a stale lock is taken over",
@@ -154,6 +270,14 @@ def task_locks(ctx):
         check(ctx.results, "a fresh lock carries its owner pid and leaves no temp name",
               owner and owner[0] == str(os.getpid()) and not residue,
               (owner, residue))
+
+        # 交出锁时只删自己发布的那个文件：中途被替换过就别删，否则会删掉接管者的锁。
+        with workspace.workspace_lock(task_root):
+            lock.unlink()
+            lock.write_text("999999\n", encoding="utf-8")
+        check(ctx.results, "unlocking keeps a lock file that was replaced in between",
+              lock.exists() and lock.read_text(encoding="utf-8") == "999999\n", lock.exists())
+        lock.unlink()
 
         # 异常锁文件不能让加锁命令挂住：目录、FIFO、不可删的陈旧锁都要快速报 E_STATE。
         def abnormal_lock(name, prepare):
