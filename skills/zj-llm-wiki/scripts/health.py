@@ -37,6 +37,7 @@ SCRIPT_FILES = (
     "ledger/sources.py",
     "ledger/raws.py",
     "pages.py",
+    "page_render.py",
     "view.py",
     "view_naming.py",
     "task/store.py",

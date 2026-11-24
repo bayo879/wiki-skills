@@ -115,6 +115,30 @@ def raw_mounts(ctx):
         check(ctx.results, "a page whose sources are all gone is removed at ingest",
               cleaned["orphaned"] == ["orphan-page"] and not page_view.exists(),
               (cleaned, page_view.exists()))
+
+        # 退休不是删历史：来源回来时同一个 id 接着墓碑往后建，修订号不重来。
+        (orphan_root / "a.md").write_text("# 孤儿来源\n\n唯一正文。\n", encoding="utf-8")
+        run(orphan_root, "ingest")
+        again = run(orphan_root, "next", "--kind", "route")["data"]["tasks"][0]
+        route_query(orphan_root, again, "孤儿")
+        run(orphan_root, "submit", again["id"], "--payload", payload_file(
+            orphan_root, "revive-route.json",
+            {"decisions": [{"source": "a.md", "action": "new", "page": "orphan-page",
+                            "title": "孤儿页", "type": "concept", "reason": "来源回来了"}]},
+        ))
+        revived = run(orphan_root, "next", "--kind", "page")["data"]["tasks"][0]
+        run(orphan_root, "submit", revived["id"], "--payload", payload_file(
+            orphan_root, "revive-page.json",
+            {"page": "orphan-page", "title": "孤儿页", "type": "concept",
+             "summary": "一句话摘要。", "links": [],
+             "body_file": ".wiki/drafts/orphan.md",
+             "evidence": [{"source": "a.md", "quote": "唯一正文。"}],
+             "boundaries": {"covered": "这一页", "not_covered": "其他"}},
+        ))
+        run(orphan_root, "status")  # 观看区只在命令入口推送：写完之后要再走一条命令
+        back = run(orphan_root, "query", "--page", "orphan-page")["data"]
+        check(ctx.results, "a retired page is recreated on a fresh revision",
+              back["rev"] == 3 and page_view.exists(), (back["rev"], page_view.exists()))
     finally:
         shutil.rmtree(orphan_root, ignore_errors=True)
 

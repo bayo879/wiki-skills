@@ -21,6 +21,7 @@ def _latest_rows(wiki):
     return wiki.conn.execute(
         "SELECT r.page, r.rev, r.meta, r.body FROM page_revs r "
         "WHERE r.rev = (SELECT MAX(x.rev) FROM page_revs x WHERE x.page = r.page) "
+        "AND r.origin <> 'delete' "
         "ORDER BY r.page"
     ).fetchall()
 

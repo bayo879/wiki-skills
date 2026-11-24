@@ -13,7 +13,11 @@
    或来源 `missing/unsupported/oversize`，页面即 `stale`；不把 status 存成可漂移的字段。
 3. **修订只增不改。** `write_rev` 取 `MAX(rev)+1`，写 `digest`（元数据+正文的规范化哈希）
    与 `render_digest`（渲染文本哈希），再重建链接；页面文件只由观看区推送写出。关系边
-   同样只增不删，`page link`、`page import` 与提交共用这条存储不变量。
+   同样只增不删，`page link`、`page import` 与提交共用这条存储不变量。退休页面也走这条路：
+   `delete_page` 写一条 `origin='delete'` 的墓碑修订（正文空、链接清空、`view_digest`/
+   `view_path` 归零），`page_record` 对墓碑返回 `None`，`all_pages`、`page_ids` 与检索都
+   跳过墓碑；修订号照常往后走，所以 `page restore` 或来源回来后重建同一个 id 都是新修订，
+   历史一行不丢。
 4. **账本不写页面副本。** `.wiki/` 只放账本、任务目录与草稿（原文在 `<view>/raw/`）；页面正文的唯一
    落盘副本在 `<view>/pages/`，由 `sync_view` 按账本推送，`render_digest` 只是渲染文本的
    历史哈希，不再用于比对文件。

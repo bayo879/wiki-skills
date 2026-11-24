@@ -139,8 +139,9 @@ Markdown 软件里也有效果。
 - **一份正文一条 route 任务。** 任务 `subject` 是 raw id，`work.sources` 带该 raw 的全部挂载
   路径；一条 decision 覆盖整个 raw，页面 `sources` 收录全部路径；skip 只把仍 `pending` 的
   路径置 `skipped`。已打开任务持有同一 raw 时，新路径直接挂进该任务，不再排第二条。
-- **`ingest` 末尾清理孤儿页。** 被引来源全部缺失、且没有出入链的页面连同观看区文件一起
-  删除；有链的只由 `computed_status` 标 `stale`，等链断了再清。
+- **`ingest` 末尾退休孤儿页。** 被引来源全部缺失、且没有出入链的页面从在册页里退休：写一条
+  `origin='delete'` 的墓碑修订、删掉观看区副本，但修订历史全留（`page restore --rev N`
+  能取回旧版，修订号接着墓碑往后走）；有链的只由 `computed_status` 标 `stale`，等链断了再清。
 - **删除 `read`。** 原文已在观看区，agent 直接打开 `work.json` 的 `sources[].raw`；页面正文用
   `query --page`；话题与场景结果只给 `path`。日常命令面去掉 `read`。
 - 同步 `docs/readme/cli.md`、`topics.md`、`design-principles.md`、`recovery.md`、

@@ -99,11 +99,36 @@ def links_flow(ctx):
                 "import",
             )
             doctor = run(root, "doctor")["data"]
-            check(ctx.results, "doctor removes unprovenanced orphans internally",
-                  any("deleted 1 unprovenanced orphan" in item for item in doctor["fixed"])
+            check(ctx.results, "doctor retires unprovenanced orphans internally",
+                  any("retired 1 unprovenanced orphan" in item for item in doctor["fixed"])
                   and engine.page_record("orphan-page") is None
                   and engine.page_record("linked-orphan") is not None,
                   doctor)
+            rows = engine.conn.execute(
+                "SELECT rev, origin, body FROM page_revs WHERE page = 'orphan-page' ORDER BY rev"
+            ).fetchall()
+            check(ctx.results, "a retired orphan keeps every revision",
+                  [row["origin"] for row in rows] == ["import", "delete"]
+                  and "孤页" in rows[0]["body"] and rows[1]["body"] == "",
+                  [tuple(row) for row in rows])
+            check(ctx.results, "a retired page leaves the live page set",
+                  "orphan-page" not in {item["id"] for item in engine.page_index()},
+                  [item["id"] for item in engine.page_index()])
+            gone = run(root, "query", "--page", "orphan-page", expect=3)
+            check(ctx.results, "a retired page is reported as retired, not missing",
+                  "was retired" in gone["error"]["message"]
+                  and "page restore" in gone["error"]["next"],
+                  gone["error"])
+            refused = run(root, "page", "restore", "orphan-page", "--rev", "2", expect=3)
+            check(ctx.results, "restoring the tombstone revision is refused",
+                  refused["error"]["code"] == "E_STATE"
+                  and engine.page_record("orphan-page") is None,
+                  refused["error"])
+            restored = run(root, "page", "restore", "orphan-page", "--rev", "1")["data"]
+            check(ctx.results, "page restore revives a retired page and keeps counting",
+                  restored["rev"] == 3
+                  and (engine.page_record("orphan-page") or {}).get("rev") == 3,
+                  restored)
             check(ctx.results, "doctor still reports linked pages without sources",
                   any(item["code"] == "L7" and "linked-orphan" in item["message"]
                       for item in doctor["issues"]),

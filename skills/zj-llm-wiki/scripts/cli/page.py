@@ -74,6 +74,13 @@ def command_page_restore():
     if not row:
         raise WikiError("E_NOT_FOUND", f"no rev {ARGS.rev} for page {page_id}",
                         "`query --page` shows the current revision", 3)
+    if row["origin"] == "delete":
+        raise WikiError(
+            "E_STATE",
+            f"rev {ARGS.rev} of {page_id} is the retirement tombstone; it carries no content",
+            f"restore an earlier revision, e.g. `page restore {page_id} --rev {ARGS.rev - 1}`",
+            3,
+        )
     meta = json.loads(row["meta"])
     rev = wiki.write_rev(page_id, meta, row["body"], "restore")
     emit(

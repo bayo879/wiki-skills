@@ -224,6 +224,14 @@ def command_query():
     if ARGS.page:
         record = wiki.page_record(ARGS.page)
         if not record:
+            row = wiki.latest_rev_row(ARGS.page)
+            if row and row["origin"] == "delete":
+                raise WikiError(
+                    "E_NOT_FOUND",
+                    f"page {ARGS.page} was retired; no source or link justifies it any more",
+                    f"`page restore {ARGS.page} --rev N` brings an earlier revision back",
+                    3,
+                )
             raise WikiError("E_NOT_FOUND", f"no page {ARGS.page}", "search with `query <text>` first", 3)
         outgoing, incoming = wiki.links_for(ARGS.page)
         entries = topics.scan(wiki.root, view_root=wiki.publish_dir / topics.TOPIC_DIR)

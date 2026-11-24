@@ -239,12 +239,13 @@ def command_ingest():
     reclaimed = wiki.collect_raws()
     # 旧版 raw 没有“原文来源”脚注；ingest 是 raw/ 的维护者，顺手补齐。
     refreshed_raws = wiki.refresh_raw_provenance()
-    # 孤儿页：来源全没了、也没有出入链的页面没有保留价值，连同观看区副本一起删除；
+    # 孤儿页：来源全没了、也没有出入链的页面没有保留价值，从账本在册页里退休并删掉
+    # 观看区副本；修订历史留着（墓碑），`page restore --rev N` 能取回旧版。
     # 还有链的页面只由 computed_status 标 stale，等链断了再清。
-    orphaned = []
+    retired = []
     for record in wiki.removable_pages():
         if wiki.delete_page(record["id"]):
-            orphaned.append(record["id"])
+            retired.append(record["id"])
     remaining = [row["key"] for row in wiki.all_sources() if row["status"] == "pending"]
     counts = wiki.task_counts()
     data = {
@@ -258,7 +259,7 @@ def command_ingest():
         "queued_tasks": queued,
         "reclaimed": reclaimed,
         "raw_links": refreshed_raws,
-        "orphaned": orphaned,
+        "orphaned": retired,
         "pending_total": len(remaining),
         "pending": remaining,
         "queue": {
@@ -269,7 +270,7 @@ def command_ingest():
     emit(
         "ingest", wiki.root,
         f"ingested {len(fresh)} sources, queued {len(queued)} route tasks; "
-        f"{len(remaining)} pending, {len(orphaned)} orphan page(s) removed, "
+        f"{len(remaining)} pending, {len(retired)} orphan page(s) retired, "
         f"open queue {counts['open']}",
         data,
         [f"queued: {item}" for item in queued],

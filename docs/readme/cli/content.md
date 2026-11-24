@@ -21,7 +21,9 @@
 
 `data`: `{ingested[{key,raw,parser,digest,size,chars}], unchanged, unsupported[{key,suffix,reason,hint}],
 oversize[{key,message}], failed[{key,message}], vanished, restored, queued_tasks,
-raw_links, pending_total, pending, queue{open,queued,leased,route,page}}`。`raw_links` 是
+raw_links, orphaned, pending_total, pending, queue{open,queued,leased,route,page}}`。
+`orphaned` 是本轮退休的孤儿页（来源全缺、又没有出入链）：观看区副本删掉、账本里从在册页
+移除，但修订历史留着，`page restore --rev N` 能取回。`raw_links` 是
 本轮为旧 raw 补上“原文来源”段的文件数。`queued_tasks` 只列本次
 新入队的任务 id；`queue` 是提交后的未完成任务快照，`open` 为 `queued` 与 `leased` 之和。
 没有新来源时 `queue.open` 可以为 0，此时再跑 `next` 只会得到空任务列表。
@@ -138,6 +140,8 @@ verify_steps, warnings}`。`content` 是 `WORKFLOW.md` 全文（含 frontmatter�
   显示）；不传页面 id 和目标。`--dry-run` 只输出计划。`data`:
   `{mode:"repair", dry_run, rules:["shared-source"], edges, pages, view}`，`pages` 每项为
   `{page, rev, added}`。只补不删，不改变已有边的方向。
-- `page restore <id> --rev N`：把第 N 版内容写成新修订（`origin=restore`）。该页在观看区
+- `page restore <id> --rev N`：把第 N 版内容写成新修订（`origin=restore`）。已退休（墓碑）
+  页面的旧版同样取得到，恢复后修订号接着墓碑往后走；墓碑那一版本身没有正文，指定它报
+  `E_STATE`。该页在观看区
   有未收割手改时，推送跳过它，恢复内容不会出现；此时跑 `sync` 反而会把那份手改收成更新一版
   并盖过 restore。先 `sync` 处理手改，再 `restore`。

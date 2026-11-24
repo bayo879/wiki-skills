@@ -1,204 +1,19 @@
-"""知识页的文本层：渲染、证据切分、发布失配判定与观看区渲染。"""
+"""页面记录、修订与链接索引（账本层）；文本渲染在 page_render.py，发布命名在 view_naming.py。"""
 
 from __future__ import annotations
 
 import json
-import posixpath
-import re
 from datetime import date
 
-from frontmatter import yaml_scalar
-from util import (
-    PROVENANCE_HEADING, PROVENANCE_MARKER, digest_text, norm_key, now_iso,
-    split_provenance,
-)
-# view_name 经这一层再出口给 wiki.py（`from pages import view_name` 的旧位置）。
+from util import digest_text, norm_key, now_iso
 from view_naming import names_from_ledger, page_names_from, view_name, view_targets
 
-EVIDENCE_HEADING = "## 证据"
-
-RELATION_HEADING = "## 关联"
-
-EVIDENCE_ROW = re.compile(r"^- `([^`]+)`：(.+)$")
-
-EVIDENCE_LINK_ROW = re.compile(r"^- \[`([^`]+)`\]\(([^)\s]+)\)（`([^`]+)`）：(.+)$")
-
-RELATION_HEADING_RE = re.compile(r"^##\s+关联\s*$")
-
-LINK_ESCAPES = (
-    ("%", "%25"), (" ", "%20"), ("(", "%28"), (")", "%29"),
-    ("#", "%23"), ("?", "%3F"), ("<", "%3C"), (">", "%3E"),
+# 文本层在 page_render.py；这里再出口给 `from pages import render_page` 等旧位置。
+from page_render import (
+    EVIDENCE_HEADING, EVIDENCE_LINK_ROW, EVIDENCE_ROW, RELATION_HEADING,
+    RELATION_HEADING_RE, meta_mismatch, normalize_links, render_page,
+    split_evidence, split_relations,
 )
-
-
-def _link_target(target):
-    """Percent-encode the bytes that would end or redirect a Markdown link."""
-    for raw, encoded in LINK_ESCAPES:
-        target = target.replace(raw, encoded)
-    return target
-
-
-def _markdown_link(label, target):
-    """A code-span label that opens a standard Markdown link on any renderer."""
-    label = str(label).replace("`", "'")
-    return f"[`{label}`]({_link_target(str(target))})"
-
-
-def _page_link(label, target):
-    """A plain-label link to another page, readable outside Obsidian."""
-    label = str(label).replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
-    return f"[{label}]({_link_target(str(target))})"
-
-
-def _relative_target(from_rel, to_rel):
-    """Target for a link written inside ``from_rel``, both repo-relative POSIX."""
-    from_rel = from_rel.as_posix() if hasattr(from_rel, "as_posix") else str(from_rel)
-    to_rel = to_rel.as_posix() if hasattr(to_rel, "as_posix") else str(to_rel)
-    return posixpath.relpath(to_rel, posixpath.dirname(from_rel))
-
-
-def normalize_links(links):
-    """Stable page-id list for a relation edge set; order never depends on input."""
-    return sorted({str(item).strip().lower() for item in (links or []) if str(item).strip()})
-
-
-def split_relations(body):
-    """Drop every legacy ``## 关联`` section from a body.
-
-    Relational text is engine-owned and rendered from ``meta.links``; a body
-    section left by an older revision (or copied back from the view tree) must
-    never become a second source of edges.
-    """
-    lines = body.split("\n")
-    kept = []
-    skipping = False
-    for line in lines:
-        if RELATION_HEADING_RE.match(line):
-            skipping = True
-            continue
-        if skipping:
-            if line.startswith("## "):
-                skipping = False
-            else:
-                continue
-        kept.append(line)
-    return "\n".join(kept).rstrip()
-
-
-def render_page(meta, body, aliases=None, links=None, view_path=None, raw_of=None,
-                page_of=None):
-    """Deterministic page text: frontmatter, body, evidence, then relations.
-
-    Relations are rendered only when ``links`` is passed (the published view);
-    the ledger's internal render stays relation-free so ``meta.links`` is the
-    single stored edge set. ``view_path`` (repo-relative) turns evidence into
-    standard Markdown links to the raw copy and adds raw provenance links; it
-    is only passed when writing the view, never for the ledger's stored body.
-    ``page_of`` maps a page id to ``(title, repo-relative path)`` so relation
-    rows are real Markdown links, not Obsidian-only ``[[id]]`` strings.
-    """
-    body = split_relations(body)
-    if meta.get("type") == "raw":
-        body, _ = split_provenance(body)
-    lines = ["---"]
-    for field in ("id", "title", "type", "summary"):
-        lines.append(f"{field}: {yaml_scalar(meta[field])}")
-        if field == "title" and aliases:
-            lines.append(f"aliases: [{', '.join(str(alias) for alias in aliases)}]")
-    lines.append("sources:")
-    for source in meta["sources"]:
-        lines.append(f"  - {yaml_scalar(source)}")
-    lines.append(f"status: {yaml_scalar(meta['status'])}")
-    lines.append(f"updated: {yaml_scalar(meta['updated'])}")
-    lines.append("---")
-    lines.append("")
-    text = "\n".join(lines) + body.rstrip() + "\n"
-    evidence = meta.get("evidence") or []
-    if evidence:
-        rows = ["", "## 证据", ""]
-        for item in evidence:
-            raw = (raw_of or {}).get(item["source"])
-            if view_path and raw:
-                rows.append(
-                    f"- {_markdown_link(raw, _relative_target(view_path, raw))}"
-                    f"（`{item['source']}`）：{item['quote']}"
-                )
-            else:
-                rows.append(f"- `{item['source']}`：{item['quote']}")
-        text += "\n".join(rows) + "\n"
-    if meta.get("type") == "raw" and view_path:
-        sources = sorted(set(meta.get("sources") or []))
-        if sources:
-            rows = ["", PROVENANCE_MARKER, "", PROVENANCE_HEADING, ""]
-            rows.extend(
-                f"- {_markdown_link(source, _relative_target(view_path, source))}"
-                for source in sources
-            )
-            text += "\n".join(rows) + "\n"
-    if links:
-        rows = ["", RELATION_HEADING, ""]
-        for link in normalize_links(links):
-            target = (page_of or {}).get(link)
-            if target and view_path:
-                title, target_path = target
-                rows.append(
-                    f"- {_page_link(title, _relative_target(view_path, target_path))}"
-                )
-            else:
-                rows.append(f"- [[{link}]]")
-        text += "\n".join(rows) + "\n"
-    return text
-
-
-def split_evidence(body):
-    """把已发布正文末尾的 `## 证据` 段切下来（R5）。
-
-    返回 (正文, 行列表)。末尾标题之后只要有一行不是证据行，就整段留在正文里、
-    返回空列表：调用方沿用账本证据并打 warning。空行忽略。
-
-    证据行有两种写法：旧版 ``- `source`：quote``，以及渲染层写出的
-    ``- [`raw/rel`](target)（`source-key`）：quote``；两者都解析，反向回收
-    才不会被新的链接写法卡住。
-    """
-    lines = body.split("\n")
-    start = None
-    for index in range(len(lines) - 1, -1, -1):
-        if lines[index].strip() == EVIDENCE_HEADING:
-            start = index
-            break
-    if start is None:
-        return body, []
-    rows = []
-    for line in lines[start + 1:]:
-        if not line.strip():
-            continue
-        match = EVIDENCE_LINK_ROW.match(line)
-        if match:
-            rows.append(
-                {"source": match.group(3).strip(), "quote": match.group(4).strip()}
-            )
-            continue
-        match = EVIDENCE_ROW.match(line)
-        if not match:
-            return body, []
-        rows.append({"source": match.group(1).strip(), "quote": match.group(2).strip()})
-    if not rows:
-        return body, []
-    return "\n".join(lines[:start]).rstrip(), rows
-
-
-def meta_mismatch(file_meta, record_meta):
-    """观看区手改动了哪些元数据字段；只改正文时返回空列表（R4）。
-
-    id/status/updated/aliases 不参与比较：id 决定归位，后三者是渲染出来的，改了也无害。
-    """
-    changed = [
-        field for field in ("title", "type", "summary")
-        if str(file_meta.get(field) or "") != str(record_meta.get(field) or "")
-    ]
-    if set(file_meta.get("sources") or []) != set(record_meta.get("sources") or []):
-        changed.append("sources")
-    return changed
 
 
 class PagesMixin:
@@ -210,9 +25,16 @@ class PagesMixin:
             (page_id,),
         ).fetchone()
 
+    def _max_rev(self, page_id):
+        row = self.conn.execute(
+            "SELECT MAX(rev) AS top FROM page_revs WHERE page = ?", (page_id,)
+        ).fetchone()
+        return (row["top"] or 0) if row else 0
+
     def page_record(self, page_id):
+        """The live page, or None: a tombstone revision means the page was retired."""
         row = self.latest_rev_row(page_id)
-        if not row:
+        if not row or row["origin"] == "delete":
             return None
         return self._page_row_to_record(row)
 
@@ -240,13 +62,19 @@ class PagesMixin:
             """
             SELECT r.* FROM page_revs r
             WHERE r.rev = (SELECT MAX(x.rev) FROM page_revs x WHERE x.page = r.page)
+            AND r.origin <> 'delete'
             ORDER BY r.page
             """
         ).fetchall()
         return [self._page_row_to_record(row) for row in rows]
 
     def delete_page(self, page_id):
-        """Remove a page that no source or relation can justify keeping."""
+        """Retire a page no source or relation can justify keeping, history kept.
+
+        The tombstone is an ordinary revision with origin `delete`: `page restore --rev N`
+        still finds every earlier revision, so a retirement is reversible.
+        Retiring a page twice is a no-op: the latest revision is already a tombstone.
+        """
         record = self.page_record(page_id)
         if record is None:
             return False
@@ -256,15 +84,28 @@ class PagesMixin:
         ).fetchone()
         if open_task:
             return False
+        meta = record["meta"]
+        tombstone = {
+            "title": meta.get("title"),
+            "type": meta.get("type"),
+            "summary": meta.get("summary"),
+            "sources": meta.get("sources") or [],
+            "source_digests": meta.get("source_digests") or {},
+            "evidence": meta.get("evidence") or [],
+            "boundaries": meta.get("boundaries") or {},
+            "links": [],
+            "deleted": True,
+        }
+        self.write_rev(page_id, tombstone, "", "delete")
         if self.config["publish"]["enabled"]:
-            target = self.publish_dir / self.view_relpath(record)
-            try:
-                target.unlink()
-            except FileNotFoundError:
-                pass
+            # 推送只遍历在账页面，删掉副本要在这里做；旧发布的路径也算，防改名残留。
+            for relpath in filter(None, (record["view_path"], self.view_relpath(record))):
+                try:
+                    (self.publish_dir / relpath).unlink()
+                except FileNotFoundError:
+                    pass
         with self.conn:
-            self.conn.execute("DELETE FROM links WHERE src = ? OR dst = ?", (page_id, page_id))
-            self.conn.execute("DELETE FROM page_revs WHERE page = ?", (page_id,))
+            self.conn.execute("DELETE FROM links WHERE dst = ?", (page_id,))
         return True
 
     def unprovenanced_pages(self):
@@ -291,7 +132,13 @@ class PagesMixin:
     def page_ids(self):
         return {
             row["page"]
-            for row in self.conn.execute("SELECT DISTINCT page FROM page_revs")
+            for row in self.conn.execute(
+                """
+                SELECT r.page FROM page_revs r
+                WHERE r.rev = (SELECT MAX(x.rev) FROM page_revs x WHERE x.page = r.page)
+                AND r.origin <> 'delete'
+                """
+            )
         }
 
     def computed_status(self, meta):
@@ -377,22 +224,28 @@ class PagesMixin:
             view_path=path, raw_of=raw_of, page_of=page_of,
         )
 
-    def _prepared(self, page, meta, body):
+    def _prepared(self, page, meta, body, origin=""):
         """Normalize one revision exactly as it is stored, without writing it.
 
         `write_rev` and `rev_digest` must agree byte for byte: the digest is what
         tells a replayed submit (page already holds this text) apart from a real
         conflict (somebody else wrote the page), and only the first may close a
         task quietly.
+
+        A tombstone (`origin == "delete"`) is the one revision that does not merge
+        the previous edges: it retires the page, so it must not keep its links.
         """
         record = self.page_record(page)
         body = split_relations(body)
         meta = dict(meta)
+        meta.pop("deleted", None)
         meta["id"] = page
         # Add-only at the storage boundary: no caller (submit, import, restore,
-        # sync, link) can silently drop an edge, because there is no delete command.
-        existing = (record or {}).get("meta", {}).get("links") or []
+        # sync, link) can silently drop an edge; the tombstone below is the only exit.
+        existing = [] if origin == "delete" else (record or {}).get("meta", {}).get("links") or []
         links = normalize_links(list(meta.get("links") or []) + list(existing))
+        if origin == "delete":
+            meta["deleted"] = True
         meta["links"] = [link for link in links if link != page]
         meta["sources"] = sorted(set(meta.get("sources") or []))
         meta["source_digests"] = {
@@ -401,20 +254,20 @@ class PagesMixin:
         }
         meta["updated"] = date.today().isoformat()
         meta["status"] = self.computed_status(meta)
-        canonical = json.dumps(
-            {
-                "title": meta.get("title"),
-                "type": meta.get("type"),
-                "summary": meta.get("summary"),
-                "sources": meta["sources"],
-                "links": meta["links"],
-                "evidence": meta.get("evidence") or [],
-                "boundaries": meta.get("boundaries") or {},
-                "body": body,
-            },
-            sort_keys=True,
-            ensure_ascii=False,
-        )
+        fields = {
+            "title": meta.get("title"),
+            "type": meta.get("type"),
+            "summary": meta.get("summary"),
+            "sources": meta["sources"],
+            "links": meta["links"],
+            "evidence": meta.get("evidence") or [],
+            "boundaries": meta.get("boundaries") or {},
+            "body": body,
+        }
+        if meta.get("deleted"):
+            # 只有墓碑带这一位：活页的规范化哈希保持不变，墓碑与同元数据的空页区分开。
+            fields["deleted"] = True
+        canonical = json.dumps(fields, sort_keys=True, ensure_ascii=False)
         return record, meta, body, digest_text(canonical)
 
     def rev_digest(self, page, meta, body):
@@ -426,14 +279,19 @@ class PagesMixin:
         return (row["digest"] or "") if row else ""
 
     def write_rev(self, page, meta, body, origin):
-        record, meta, body, digest = self._prepared(page, meta, body)
-        rev = (record["rev"] if record else 0) + 1
+        record, meta, body, digest = self._prepared(page, meta, body, origin)
+        # 修订号取 MAX(rev)+1：墓碑之后 page_record 是 None，靠它数号会退回 1 撞主键。
+        rev = self._max_rev(page) + 1
         text = render_page(meta, body)
         render_digest = digest_text(text)
         # R1：view_digest/view_path 是"上一次发布出去的事实"，不是本行文本的摘要。
-        # 新行先继承上一版；只有 sync_view 把文件写成功之后才改它。
-        view_digest = record["view_digest"] if record else ""
-        view_path = record["view_path"] if record else ""
+        # 新行先继承上一版；只有 sync_view 把文件写成功之后才改它。墓碑代表副本已删，
+        # 所以不继承，免得账本声称一个不存在的文件已经发布。
+        if origin == "delete":
+            view_digest = view_path = ""
+        else:
+            view_digest = record["view_digest"] if record else ""
+            view_path = record["view_path"] if record else ""
         with self.conn:
             self.conn.execute(
                 """

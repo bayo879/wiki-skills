@@ -337,7 +337,10 @@ def command_doctor():
             deleted.append(record["id"])
             unprovenanced.pop(record["id"], None)
     if deleted:
-        fixed.append(f"deleted {len(deleted)} unprovenanced orphan page(s)")
+        fixed.append(
+            f"retired {len(deleted)} unprovenanced orphan page(s); "
+            "their revisions stay readable via `page restore --rev N`"
+        )
     if unprovenanced:
         issues.append({"severity": "warn", "code": "L7",
                        "message": "pages without usable sources: "

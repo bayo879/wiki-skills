@@ -98,7 +98,7 @@
 | `E_TASK_STALE` | 任务已关闭或租约过期（`release` 一个已关闭任务也是它） | 重新 `next`，丢弃旧载荷；来源变化导致的过期是 `E_SOURCE_DRIFT` |
 | `E_TASK_SCOPE` | 载荷引用了任务范围外的来源 | 只用任务 `work.sources` 里的 key |
 | `E_TASK_CONFLICT` | 来源已属于另一棵未关闭的页面任务树（同一次 route 拆页除外） | 先完成或关闭那个页面任务；拆页请放在同一次 route 提交里 |
-| `E_STATE` | 状态不满足：未初始化（`query` 只读）、旧账本（有数据的旧结构）、观看区路径不是目录、页面正被其他任务写 | 未初始化先 `ingest`；旧库按恢复手册「旧账本」：备份后删 `.wiki/` 重新 `ingest`；其余按 message 处理，不要手改账本 |
+| `E_STATE` | 状态不满足：未初始化（`query` 只读）、旧账本（有数据的旧结构）、观看区路径不是目录、页面正被其他任务写、`page restore` 指到墓碑版 | 未初始化先 `ingest`；旧库按恢复手册「旧账本」：备份后删 `.wiki/` 重新 `ingest`；其余按 message 处理，不要手改账本 |
 | `E_META_CHANGED` | `sync` 时观看区页面的 `title`/`type`/`summary`/`sources` 与账本不一致 | 只收正文加 `--body-only`；确实要改元数据用 `page import`（手改未收割时改名会被冻结） |
 | `E_DUPLICATE` | `sync` 时同一页面 id 在观看区出现两次 | 删掉重复文件后重跑 |
 | `E_PAGE_CONFLICT` | 页面已存在（new）或版本已变（update） | 重新领任务，基于当前 rev 重写 |
@@ -110,7 +110,7 @@
 | `E_SOURCE_DRIFT` | 来源在任务领取后被改动或删除 | 重新 `next`，重读来源 |
 | `E_UNKNOWN_SOURCE` | 页面引用未登记的来源 | 先 `ingest` |
 | `E_EMPTY` | 还没有任何来源 | 先 `ingest` |
-| `E_NOT_FOUND` | 页面、版本或工作流不存在 | 用 `query`/`workflow list` 定位 |
+| `E_NOT_FOUND` | 页面、版本或工作流不存在（退休页也不再算存在） | 用 `query`/`workflow list` 定位；取回退休页用 `page restore --rev N` |
 | `E_PATH` | 路径越出工作区根目录 | 用工作区内路径；资料在区外时切换工作区 |
 | `E_CONFIG` | `.wiki/wiki.json` 非法，或 `publish.dir` 不合规 | 修正 JSON，或删掉让它按默认重建；见「配置损坏」 |
 | `E_WORKFLOW_INVALID` | 工作流缺主文件、`description`、正文，超过 200000 字符，或步骤里没有 `tool:` | 按 `workflow list` 的 `error` 修正工作流目录 |
