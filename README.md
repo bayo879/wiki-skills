@@ -23,22 +23,21 @@
 
 ```bash
 # 在资料所在的工作区根目录摄入（不要 cd 到工作区外；首次运行会自己建 .wiki/）
-python3 <skill>/scripts/wiki.py ingest --json
+python <skill>/scripts/wiki.py ingest --json
 
 # 任务循环：next 把任务写进 .wiki/tasks/<id>/，在 pages/ 写页面（或 skips.json）后 submit
-python3 <skill>/scripts/wiki.py next --json
-python3 <skill>/scripts/wiki.py submit <t_id> --json
+python <skill>/scripts/wiki.py next --json
+python <skill>/scripts/wiki.py submit <t_id> --json
 
 # 工作流：显式检索并加载流程，按类型步骤执行（不摄入、不建库）
-python3 <skill>/scripts/wiki.py workflow search "开户" --json
-python3 <skill>/scripts/wiki.py workflow load "<工作流>" --json
+python <skill>/scripts/wiki.py workflow search "开户" --json
+python <skill>/scripts/wiki.py workflow load "<工作流>" --json
 
 # 默认话题探索：先加载内置流程，再检索、总结，最后按需沉淀
-python3 <skill>/scripts/wiki.py workflow load "topic-exploration" --json
+python <skill>/scripts/wiki.py workflow load "topic-exploration" --json
 ```
 
-Windows 上没有 `python3` 时改用 `py -3`（或指向 3.12+ 的 `python.exe`），其余命令里的
-`python3` 用该解释器替代。技能不下载、不安装 Python，也不改 PATH。
+技能不下载、不安装 Python，也不改 PATH。
 
 知识库数据在业务目录的 `.wiki/` 与观看区，重装或卸载技能不影响它。
 
@@ -136,8 +135,8 @@ ingest 任务没有 `template`。agent 只写页面与跳过记录，不接触�
 丢掉；`raw/` 要重新 `ingest` 才能补回，`pages/` 与 `README.md` 会按账本重建。
 
 ```bash
-python3 <skill>/scripts/wiki.py sync --json              # 回收 <view>/pages 的手改
-python3 <skill>/scripts/wiki.py sync --body-only --json  # 只取正文与证据，保留账本元数据
+python <skill>/scripts/wiki.py sync --json              # 回收 <view>/pages 的手改
+python <skill>/scripts/wiki.py sync --body-only --json  # 只取正文与证据，保留账本元数据
 ```
 
 `sync` 只回收、不推送；下一条会启动引擎的命令启动时才把账本推回观看区。字段与失败码见

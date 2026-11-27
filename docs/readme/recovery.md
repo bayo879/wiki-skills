@@ -107,7 +107,7 @@ tar czf wiki-ledger-$(date +%F).tgz .wiki/wiki.db .wiki/wiki.json
 tar czf wiki-full-$(date +%F).tgz .wiki wiki
 
 # 只导出可读页面（不含账本，用于浏览或迁移参考）
-python3 <技能>/scripts/wiki.py export ./wiki-export
+python <技能>/scripts/wiki.py export ./wiki-export
 ```
 
 `wiki` 是默认的观看区目录；改了 `publish.dir` 就换成那个名字。原文只在 `<view>/raw/`，

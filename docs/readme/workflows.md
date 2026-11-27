@@ -193,11 +193,11 @@ frontmatter 字段：
 要按流程办事时再看候选或显式检索：
 
 ```bash
-python3 <skill>/scripts/wiki.py query "入库" --json
-python3 <skill>/scripts/wiki.py workflow search "入库" --json
-python3 <skill>/scripts/wiki.py workflow list --json
-python3 <skill>/scripts/wiki.py workflow load intake-backlog --json
-python3 <skill>/scripts/wiki.py workflow load "topic-exploration" --json
+python <skill>/scripts/wiki.py query "入库" --json
+python <skill>/scripts/wiki.py workflow search "入库" --json
+python <skill>/scripts/wiki.py workflow list --json
+python <skill>/scripts/wiki.py workflow load intake-backlog --json
+python <skill>/scripts/wiki.py workflow load "topic-exploration" --json
 ```
 
 `workflow search` 返回命中的项目工作流与内置工作流，按分数排序，最多 5 个；候选带

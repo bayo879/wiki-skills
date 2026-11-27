@@ -2,7 +2,8 @@
 
 ## 交付物是技能，不是程序
 
-`skills/zj-llm-wiki/` 整个目录就是交付物：`SKILL.md` 给 agent 读，`scripts/` 是引擎，
+`skills/zj-llm-wiki/` 整个目录就是交付物：`SKILL.md` 是 agent 的操作契约，正文按人也能
+顺着读的方式组织；`scripts/` 是引擎，
 `references/curation.md` 是页面质量标准，`workflows/` 是随技能分发的内置工作流，
 `templates/` 按类型放各页面的正文模板。
 命令契约、恢复与验证记录在
