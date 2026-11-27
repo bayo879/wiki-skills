@@ -17,15 +17,15 @@
 成功：
 
 ```json
-{"ok": true, "cmd": "next", "version": "0.4.3", "root": "/abs/root",
- "summary": "1 task(s) ready; read each brief, fill its payload.json, then submit",
+{"ok": true, "cmd": "next", "version": "0.5.3", "root": "/abs/root",
+ "summary": "1 task(s) ready; write pages under its pages/, then submit",
  "data": {…}}
 ```
 
 失败：
 
 ```json
-{"ok": false, "cmd": "submit", "version": "0.4.3", "root": "/abs/root",
+{"ok": false, "cmd": "submit", "version": "0.5.3", "root": "/abs/root",
  "error": {"code": "E_EVIDENCE_NOT_FOUND", "message": "quote not found in docs/a.md: '…'",
            "next": "re-read the raw source and copy an exact sentence"}}
 ```
@@ -43,9 +43,10 @@
 
 - 来源（source）：扫描到的文件，键是相对根目录的路径。状态 `pending`、`done`、
   `skipped`、`unsupported`、`oversize`、`missing`。
-- 任务（task）：`route`（每个 raw 一条，同一份正文的多个路径合成一条）与 `page`（每页一条）。状态
-  `queued → leased → accepted`；另有过期终态 `expired`，保留行供审计，不再领取。
-  提交被拒时回到 `queued` 并记录 `last_error`。
+- 任务（task）：默认 `ingest`（一批来源一条，agent 直接写页面）；兼容旧队列的 `route`
+  （每个 raw 一条）与 `page`（每页一条）。状态 `queued → leased → accepted`；另有过期终态
+  `expired`，保留行供审计，不再领取。旧任务提交被拒时回到 `queued` 并记录 `last_error`；
+  ingest 任务校验失败保留租约，原地改文件后重交。
 - 页面（page）：多版修订，每版有 `rev`、`meta`、`body`、`digest`。当前状态
   `stable` 或 `stale`（引用来源变化或缺失）。
 - 页面按账本推送到观看区 `<view>/pages/<type>/<标题>.md`；`.wiki/` 里不存页面正文副本。
@@ -55,7 +56,8 @@
 
 - 根目录默认是当前工作目录；`--root` 只允许当前目录或它的子目录，不能指到区外。
 - 下列参数解析后必须落在根目录内，否则返回 `E_PATH`：`--payload`、
-  `body_file`、`page import --from`、`export <dir>`。
+  `body_file`、`page import --from`、`export <dir>`。默认 ingest 不读 `payload.json`；
+  页面文件直接写在任务目录的 `pages/` 下。
 - 草稿、任务目录、导出与临时文件放 `<root>/.wiki/` 下（`.wiki/drafts/`、
   `.wiki/tasks/<id>/`、`.wiki/export`、`.wiki/tmp/`）。`--dry-run` 的临时库在 `.wiki/tmp/`，
   退出时清理。
@@ -88,16 +90,16 @@
 | 码 | 含义 | 处理 |
 | --- | --- | --- |
 | `E_USAGE` | 参数缺失或组合非法 | 看 `error.next`，不要重试同一载荷 |
-| `E_NO_QUERY` | route 提交前没有登记任何检索 | 先 `query --task <id> 词...`，再 `next` 领回任务提交 |
+| `E_NO_QUERY` | 旧版 route 提交前没有登记任何检索 | 先 `query --task <id> 词...`，再 `next` 领回任务提交；ingest 不要求 |
 | `E_QUERY_BUDGET` | 登记的主题词超出「5 个/1000 字」配额 | 合并近义词，只留能区分页面的词 |
 | `E_PAYLOAD` | 载荷字段缺失/类型/长度不合法 | 按 message 修正字段 |
 | `E_TASK_UNKNOWN` | 任务 id 不存在 | `next` 取新任务 |
-| `E_TASK_UNSUBMITTED` | 有已领取但没提交的任务 | 按 `error.next` 先 `submit <id>`（`payload.json` 还在任务目录里）或 `release <id>`，再 `next` |
+| `E_TASK_UNSUBMITTED` | 有已领取但没提交的任务 | 按 `error.next` 先 `submit <id>` 或 `release <id>`，再 `next`；ingest 的 `pages/`、`skips.json` 还在任务目录里 |
 | `E_INGEST_BUSY` | 另一个会话持有租约、正占着队列（`next`、`ingest`） | 立刻停止，不重试、不等待；见「队列被别的会话占用」 |
 | `E_TASK_FOREIGN` | 任务的租约记在别的会话名下 | 不要提交或抢做，交给领取它的会话；确认对方停了再由用户授权 `release` |
 | `E_TASK_STALE` | 任务已关闭或租约过期（`release` 一个已关闭任务也是它） | 重新 `next`，丢弃旧载荷；来源变化导致的过期是 `E_SOURCE_DRIFT` |
 | `E_TASK_SCOPE` | 载荷引用了任务范围外的来源 | 只用任务 `work.sources` 里的 key |
-| `E_TASK_CONFLICT` | 来源已属于另一棵未关闭的页面任务树（同一次 route 拆页除外） | 先完成或关闭那个页面任务；拆页请放在同一次 route 提交里 |
+| `E_TASK_CONFLICT` | 来源已属于另一棵未关闭的任务树（兼容期 route 拆页的兄弟任务除外） | 先完成或关闭那个任务；拆页在旧流程里放同一次 route 提交 |
 | `E_STATE` | 状态不满足：未初始化（`query` 只读）、旧账本（有数据的旧结构）、观看区路径不是目录、页面正被其他任务写、`page restore` 指到墓碑版 | 未初始化先 `ingest`；旧库按恢复手册「旧账本」：备份后删 `.wiki/` 重新 `ingest`；其余按 message 处理，不要手改账本 |
 | `E_META_CHANGED` | `sync` 时观看区页面的 `title`/`type`/`summary`/`sources` 与账本不一致 | 只收正文加 `--body-only`；确实要改元数据用 `page import`（手改未收割时改名会被冻结） |
 | `E_DUPLICATE` | `sync` 时同一页面 id 在观看区出现两次 | 删掉重复文件后重跑 |

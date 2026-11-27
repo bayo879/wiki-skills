@@ -32,7 +32,7 @@ def check_links(page_id, links, known, context=""):
             )
 
 
-def validate_page_payload(wiki, row, payload, sources):
+def validate_page_payload(wiki, row, payload, sources, known=None):
     inputs = json.loads(row["inputs"])
     page_id = inputs["page"]
     record = wiki.page_record(page_id) if inputs.get("mode") == "update" else None
@@ -60,7 +60,7 @@ def validate_page_payload(wiki, row, payload, sources):
     if not isinstance(raw_links, list) or any(not isinstance(item, str) for item in raw_links):
         raise WikiError("E_PAYLOAD", "links must be a list of page ids", "", 2)
     links = normalize_links(raw_links)
-    known = wiki.page_ids()
+    known = set(known) if known is not None else wiki.page_ids()
     check_links(page_id, links, known)
     body = payload.get("body")
     if body is None and payload.get("body_file"):
@@ -147,12 +147,18 @@ def validate_page_payload(wiki, row, payload, sources):
                         "state what the page covers and what it deliberately leaves out", 2)
     old_links = (old_meta.get("links") or []) if old_meta else []
     merged_links = normalize_links(list(links) + list(old_links))
+    # 页面来源跟着它自己的证据走，而不是把整批任务来源都挂上去：批任务里
+    # 一页只写其中一份来源时，不能因此声称自己引用了同批其他文件。
+    page_sources = {
+        item.get("source") for item in evidence
+        if isinstance(item, dict) and item.get("source")
+    }
     meta = {
         "id": page_id,
         "title": title,
         "type": page_type,
         "summary": summary,
-        "sources": sorted(available),
+        "sources": sorted(page_sources | old_sources),
         "links": [link for link in merged_links if link != page_id],
         "evidence": evidence,
         "boundaries": boundaries,

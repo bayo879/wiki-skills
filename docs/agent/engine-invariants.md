@@ -39,7 +39,8 @@
    `digest` 逐字相同时按重放收尾（只关任务，不追加修订），`digest` 的算法与 `write_rev`
    共用 `_prepared`，两边不能各自演化。`enqueue_task` 做树
    唯一性：一份正文不能同时属于两棵未关闭的 page 任务树，冲突抛 `E_TASK_CONFLICT`；
-   route 任务只是临时持有者，不挡新树。同一次 route 提交拆出的 page 任务共享
+   route 任务只是临时持有者，不挡新树；ingest 批任务独立成树，不参与页面父子关系。
+   同一次 route 提交拆出的 page 任务共享
    `route_task`，允许同一来源按主题进入多页，是这条不变量的唯一例外。
    领取顺序按任务树深度优先：`_task_order` 以 `inputs.route_task` 判是否属于某棵树，
    页面任务（有 parent）排在来源任务之前，同层按 `created_at`、`rowid`；`rowid` 让同秒入队的

@@ -1,9 +1,10 @@
-"""`submit` 命令与两条提交路径：route（领取任务的提交）与 page（直接提交页面）。"""
+"""`submit` 命令：ingest 批任务、route 决策与 page 页面三条提交路径。"""
 
 from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
 from cli.common import (
     ARGS,
@@ -15,6 +16,7 @@ from cli.common import (
     session_owner,
 )
 from errors import WikiError
+from frontmatter import split_frontmatter
 from pages import normalize_links
 from util import parse_iso
 from validation import check_links, validate_page_payload
@@ -59,16 +61,27 @@ def command_submit():
         wiki.requeue_task(task_id, "lease expired")
         raise WikiError("E_TASK_STALE", f"task {task_id} expired before submit",
                         "run `next` again to get fresh work", 3)
-    payload = read_payload(wiki, row)
+    if row["kind"] == "ingest" and ARGS.payload:
+        raise WikiError(
+            "E_USAGE",
+            "ingest tasks submit from their task folder, not from --payload",
+            "write pages under .wiki/tasks/<id>/pages/, then run `submit <id>`",
+            2,
+        )
+    # 读载荷失败不改变任务状态：旧流程里 payload 路径错误不能被当成“校验失败”回队。
+    payload = None if row["kind"] == "ingest" else read_payload(wiki, row)
     try:
-        if row["kind"] == "route":
+        if row["kind"] == "ingest":
+            result = submit_ingest(wiki, row)
+        elif row["kind"] == "route":
             result = submit_route(wiki, row, payload)
         else:
             result = submit_page(wiki, row, payload)
     except WikiError as error:
         # 只有仍在租约里的任务才回队；expired 是终态，不能被回队复活。
+        # ingest 是“改文件再提交”的循环，校验失败要保留租约，让 agent 原地修正。
         fresh = wiki.task_row(task_id)
-        if fresh and fresh["state"] == "leased":
+        if fresh and fresh["state"] == "leased" and row["kind"] != "ingest":
             wiki.requeue_task(task_id, f"{error.code}: {error.message}")
         raise
     emit(
@@ -80,11 +93,266 @@ def command_submit():
             "rev": result.get("rev"),
             "sources": result.get("sources", []),
             "queued_page_tasks": result.get("queued_page_tasks", []),
+            "pages": result.get("pages", []),
+            "skips": result.get("skips", []),
         },
         result.get("lines", []),
     )
     wiki.close()
     return 0
+
+
+def _json_field(value, field, path):
+    """Parse a frontmatter field that holds JSON (or a single-line JSON list)."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError as error:
+            if field == "links":
+                text = value.strip()
+                if text.startswith("[") and text.endswith("]"):
+                    inner = text[1:-1].strip()
+                    if not inner:
+                        return []
+                    return [part.strip().strip("'\"") for part in inner.split(",")
+                            if part.strip().strip("'\"")]
+            raise WikiError(
+                "E_PAYLOAD",
+                f"{path.name}: {field} is not valid JSON: {error}",
+                f"write {field} as one JSON line, e.g. "
+                "evidence: [{\"source\": \"a.md\", \"quote\": \"...\"}]",
+                2,
+            )
+    return value
+
+
+def _read_page_file(path):
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise WikiError("E_PAYLOAD", f"cannot read {path.name}: {error}", "", 2)
+    meta, body = split_frontmatter(text)
+    page_id = str(meta.get("id") or path.stem).strip().lower()
+    if page_id != path.stem.lower():
+        raise WikiError(
+            "E_PAYLOAD",
+            f"{path.name}: frontmatter id {page_id!r} must match the file name",
+            "use pages/<id>.md with the same id in frontmatter",
+            2,
+        )
+    if not ID_RE.match(page_id):
+        raise WikiError("E_BAD_ID", f"{path.name}: page id {page_id!r} is not a lowercase slug",
+                        "use e.g. pages/filing-process.md", 2)
+    if not body.strip():
+        raise WikiError("E_PAYLOAD", f"{path.name}: body must not be empty",
+                        "write the markdown sections after the frontmatter", 2)
+    evidence = _json_field(meta.get("evidence"), "evidence", path)
+    if evidence is None:
+        evidence = []
+    if not isinstance(evidence, list):
+        raise WikiError("E_PAYLOAD", f"{path.name}: evidence must be a list", "", 2)
+    parsed = []
+    for item in evidence:
+        if isinstance(item, str):
+            try:
+                item = json.loads(item)
+            except json.JSONDecodeError:
+                raise WikiError(
+                    "E_PAYLOAD",
+                    f"{path.name}: evidence item is not JSON: {item[:60]!r}",
+                    "write each item as {\"source\": \"...\", \"quote\": \"...\"}",
+                    2,
+                )
+        if not isinstance(item, dict):
+            raise WikiError("E_PAYLOAD", f"{path.name}: each evidence item must be an object", "", 2)
+        parsed.append(item)
+    boundaries = _json_field(meta.get("boundaries"), "boundaries", path)
+    links = _json_field(meta.get("links"), "links", path) or []
+    if not isinstance(links, list):
+        raise WikiError("E_PAYLOAD", f"{path.name}: links must be a list", "", 2)
+    return {
+        "page": page_id,
+        "title": meta.get("title"),
+        "type": meta.get("type"),
+        "summary": meta.get("summary"),
+        "links": links,
+        "evidence": parsed,
+        "boundaries": boundaries,
+        "body": body,
+        "base_rev": meta.get("base_rev"),
+    }
+
+
+def _read_skips(path):
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise WikiError("E_PAYLOAD", f"cannot read skips.json: {error}",
+                        "write a JSON list of {\"source\": \"...\", \"reason\": \"...\"}", 2)
+    if not isinstance(data, list):
+        raise WikiError("E_PAYLOAD", "skips.json must be a JSON list", "", 2)
+    return data
+
+
+def submit_ingest(wiki, row):
+    """Validate every page and skip in one task folder, then write them together."""
+    reason = wiki.task_drift(row)
+    if reason:
+        wiki.expire_task(row["id"], reason)
+        raise WikiError(
+            "E_SOURCE_DRIFT",
+            f"task {row['id']} no longer matches its source snapshot: {reason}",
+            "re-run `ingest`, then `next` for fresh work",
+            3,
+        )
+    inputs = json.loads(row["inputs"])
+    sources = inputs["sources"]
+    source_keys = {item["key"] for item in sources}
+    # 同一份正文的多个挂载路径是一个覆盖单位：页面引到任一挂载路径，
+    # 就算覆盖整份正文，页面 sources 也应收全这些路径。
+    raw_of = {item["key"]: item["raw_id"] for item in sources}
+    keys_of_raw = {}
+    for item in sources:
+        keys_of_raw.setdefault(item["raw_id"], set()).add(item["key"])
+    for item in sources:
+        current = wiki.source_row(item["key"])
+        if current is None or current["status"] == "missing":
+            raise WikiError("E_SOURCE_DRIFT", f"source {item['key']} vanished",
+                            "re-run `ingest`, then `next`", 3)
+        if current["digest"] != item["source_digest"]:
+            raise WikiError(
+                "E_SOURCE_DRIFT",
+                f"source {item['key']} changed after the task was queued",
+                "re-read the source and take a fresh task",
+                3,
+            )
+    directory = wiki.task_dir(row["id"])
+    pages_dir = directory / "pages"
+    page_paths = sorted(pages_dir.glob("*.md")) if pages_dir.is_dir() else []
+    pages = [_read_page_file(path) for path in page_paths]
+    page_ids = [item["page"] for item in pages]
+    if len(set(page_ids)) != len(page_ids):
+        raise WikiError("E_PAYLOAD", "two page files resolve to the same page id",
+                        "one file per page id", 2)
+    skips = _read_skips(directory / "skips.json")
+    skip_keys = set()
+    for index, item in enumerate(skips):
+        if not isinstance(item, dict):
+            raise WikiError("E_PAYLOAD", f"skips.json[{index}] must be an object", "", 2)
+        key = item.get("source")
+        if key not in source_keys:
+            raise WikiError("E_TASK_SCOPE", f"skips.json cites source {key!r} outside this task",
+                            f"task sources: {', '.join(sorted(source_keys))}", 3)
+        if not str(item.get("reason") or "").strip():
+            raise WikiError("E_PAYLOAD", f"skips.json[{index}]: reason must not be empty", "", 2)
+        if key in skip_keys:
+            raise WikiError("E_PAYLOAD", f"skips.json lists {key!r} twice", "", 2)
+        skip_keys.add(key)
+    known = wiki.page_ids() | set(page_ids)
+    validated = []
+    covered_raws = set()
+    for entry in pages:
+        page_id = entry["page"]
+        record = wiki.page_record(page_id)
+        mode = "update" if record else "create"
+        if mode == "update" and entry.get("base_rev") is not None:
+            try:
+                base_rev = int(entry["base_rev"])
+            except (TypeError, ValueError):
+                raise WikiError("E_PAYLOAD", f"{page_id}: base_rev must be an integer", "", 2)
+            if record["rev"] != base_rev:
+                raise WikiError(
+                    "E_PAGE_CONFLICT",
+                    f"page {page_id} is now at rev {record['rev']}, the file started from rev {base_rev}",
+                    "re-read the current page and update base_rev, or drop it",
+                    3,
+                )
+        payload = {
+            "page": page_id,
+            "title": entry["title"],
+            "type": entry["type"],
+            "summary": entry["summary"],
+            "links": entry["links"],
+            "body": entry["body"],
+            "evidence": entry["evidence"],
+            "boundaries": entry["boundaries"],
+        }
+        pseudo = {"inputs": json.dumps({"page": page_id, "mode": mode})}
+        meta, body, evidence, _ = validate_page_payload(
+            wiki, pseudo, payload, sources, known=known
+        )
+        for item in evidence:
+            if not isinstance(item, dict):
+                continue
+            rid = raw_of.get(item.get("source"))
+            if rid is None:
+                continue
+            covered_raws.add(rid)
+            meta["sources"] = sorted(set(meta.get("sources") or []) | keys_of_raw[rid])
+        validated.append((page_id, meta, body, mode, evidence))
+    skip_raws = {raw_of[key] for key in skip_keys}
+    both = sorted(covered_raws & skip_raws)
+    if both:
+        sample = sorted(keys_of_raw[both[0]])[0]
+        raise WikiError("E_PAYLOAD", f"source {sample} is both written and skipped",
+                        "remove it from one side", 2)
+    missing_raws = sorted(set(keys_of_raw) - covered_raws - skip_raws)
+    if missing_raws:
+        missing = sorted(key for rid in missing_raws for key in keys_of_raw[rid])
+        raise WikiError(
+            "E_PAYLOAD",
+            f"source(s) {', '.join(missing)} are neither cited by a page nor listed in skips.json",
+            "add evidence for each source, or add it to skips.json with a reason",
+            2,
+        )
+    if not validated and not skips:
+        raise WikiError(
+            "E_PAYLOAD",
+            "the task folder has no pages and no skips",
+            "write at least one pages/<id>.md or list skipped sources in skips.json",
+            2,
+        )
+    written = []
+    replays = []
+    for page_id, meta, body, mode, _ in validated:
+        record = wiki.page_record(page_id)
+        if record and wiki.rev_digest(page_id, meta, body) == wiki.latest_digest(page_id):
+            replays.append(page_id)
+            continue
+        if mode == "create" and record:
+            raise WikiError("E_PAGE_CONFLICT", f"page {page_id} already exists",
+                            "write it as an update instead", 3)
+        rev = wiki.write_rev(page_id, meta, body, "submit")
+        written.append({"page": page_id, "rev": rev})
+    skipped_keys = sorted(key for rid in skip_raws for key in keys_of_raw[rid])
+    wiki.close_task(
+        row["id"],
+        {"pages": [{"page": page_id, "rev": wiki.page_record(page_id)["rev"]}
+                   for page_id, _, _, _, _ in validated],
+         "skips": [{"source": key} for key in skipped_keys]},
+        row["epoch"],
+    )
+    for key in sorted(source_keys):
+        if wiki.source_in_open_task(key) is None:
+            wiki.set_source_status(key, "skipped" if raw_of[key] in skip_raws else "done")
+    lines = [f"page: {item['page']} rev {item['rev']}" for item in written]
+    lines += [f"page: {page_id} (replay)" for page_id in replays]
+    lines += [f"skip: {key}" for key in skipped_keys]
+    return {
+        "kind": "ingest",
+        "summary": (
+            f"ingest {row['id']} accepted; {len(written)} page(s) written, "
+            f"{len(skipped_keys)} source(s) skipped"
+        ),
+        "sources": sorted(source_keys),
+        "pages": written,
+        "skips": skipped_keys,
+        "lines": lines,
+    }
 
 
 def _raw_mounts(sources):

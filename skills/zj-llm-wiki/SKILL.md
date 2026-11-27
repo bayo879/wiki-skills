@@ -124,42 +124,61 @@ python3 <skill>/scripts/wiki.py ingest --json
 python3 <skill>/scripts/wiki.py next --json
 ```
 
-每次只领一个任务。任务落在 `.wiki/tasks/<id>/`：`brief.md` 是玩法，`work.json` 是参考数据，
-`payload.json` 是要填的骨架。`next` 的返回值同样有四项：
+默认领到的是一条 **ingest 批任务**：一次给一份或几份来源。任务目录 `.wiki/tasks/<id>/` 里有
+`brief.md`（一段描述 + 规则）、`work.json`（来源与配额）、`pages/`（你写页面文件的地方）、
+`skips.json`（跳过记录）；没有 `payload.json`，也没有 `template`。
 
-- `id`：提交时用；
-- `brief`：这个任务要做什么、怎么做、提交后会发生什么；
-- `template`：已经固定好的载荷骨架，和 `payload.json` 内容一致，只填空；
-- `work`：原文位置、已有页面索引、已排队但尚未写入的页面（`pending_pages`）、当前页内容；
-  route 任务另有 `queries{budget,used,remaining}`，是这次任务的检索配额。
-
-route 任务多一步：先登记检索，再定案。
+`brief.description` 说明这批来源和当前页数，`brief.rules` 是硬要求；`work.sources[]` 给出
+`key`、`raw`、`chars`，`query` 配额在 `work.queries`。先读 raw 原文，再按需查同主题页：
 
 ```bash
 python3 <skill>/scripts/wiki.py query --task <id> 词1 词2 词3 --json
 ```
 
-每个词单独检索、各返 5 条约页面，按词分组显示；配额是 5 个词/1000 字（正文不足 1000 字也
-给 5 个），可以分多次登记，重复的词不重复计配额，超出报 `E_QUERY_BUDGET`。没登记就 `submit`
-会报 `E_NO_QUERY`，任务退回队列：重新 `next` 领回、补查后再交。命中被截断时换词重查，
-不要把「没搜到」当成「没有相似页」。
+`query` 是可选的，不查也能交；查了会按词返回已有页，重复的词不重复计配额，超出报
+`E_QUERY_BUDGET`。命中被截断时换词重查，不要把「没搜到」当成「没有相似页」。
 
-按 `brief.md` 做，把 `.wiki/tasks/<id>/payload.json` 填好（只填空，不要改字段名），然后：
+在 `pages/<id>.md` 写页面，文件名就是页面 id；frontmatter 结构：
+
+```markdown
+---
+id: anti-fraud-restore
+title: 反诈复机
+type: process
+summary: 停机后本人持身份证到营业厅办理复机。
+links: [related-page]
+evidence: [{"source": "a.md", "quote": "原文中逐字的一句话"}]
+boundaries: {"covered": "本页覆盖什么", "not_covered": "没覆盖什么"}
+---
+## 结论
+...
+```
+
+`evidence` 和 `boundaries` 各写一行 JSON；`links` 可写 JSON 数组或 `[a, b]`。一次可以写
+多个页面，也可以更新已有页面：更新时保留旧来源的 `evidence`，`sources` 由引擎按引文合并。
+没有可归页面的来源写进 `skips.json`：
+
+```json
+[{"source": "c.md", "reason": "与主题无关"}]
+```
+
+本批每个来源必须出现在某个页面的 `evidence` 里，或出现在 `skips.json` 里；两边都写会拒绝。
+写完运行：
 
 ```bash
 python3 <skill>/scripts/wiki.py submit <id> --json
 ```
 
-`submit` 默认读这个任务目录里的 `payload.json`，不用再传路径；`--payload` 只在你确实要
-从别处提交时用（`-` 表示从 stdin 读）。提交成功或任务过期后目录会被清掉；任务被释放后
-重新 `next` 会刷新 `brief.md`、`work.json`，但不会覆盖你已经填好的 `payload.json`。
+`submit` 一次校验全部页面和跳过记录，通过后统一写入账本并关闭任务；不再有 route 决策、
+page 任务或逐页提交。校验失败时任务仍在你手里，按 `error.message` 改 `pages/` 或
+`skips.json`，再交同一个 id，不要重新 `next`。
 
-提交成功后重新 `next`。`next` 按任务树深度优先：当前这份正文拆出的页面任务没写完，不会发下一
-份正文。一次只做一件事：手头还有领了没交的任务时，`next` 直接报 `E_TASK_UNSUBMITTED`，错误里
-带着任务 id 和 `payload.json` 路径——接着填完 `submit` 即可（`.wiki/tasks/<id>/` 里的
-`brief.md`、`work.json` 与已填内容都还在，中断或上下文压缩后照这个路径续做），确实不要了
-再 `release` 把它放回队列。只有 `next` 说没有任务时才停止，不要自己造任务，也不要为了
-“推进”去跑别的命令。
+提交成功后重新 `next`。一次只做一件事：手头还有领了没交的任务时，`next` 报
+`E_TASK_UNSUBMITTED`，按 `error.next` 先交或 `release`。中断或上下文压缩后，
+`.wiki/tasks/<id>/` 里的 `brief.md`、`work.json` 和已写的 `pages/` 都还在，照这个路径续做；
+只有 `next` 说没有任务时才停止，不要自己造任务。旧版队列里可能还有 route/page 任务
+（`brief` 带 `template`、目录里有 `payload.json`）：按旧的 `brief.md` 填 `payload.json` 再
+`submit`，把它们排空即可；新摄入不再生成这种任务。
 
 队列只认一个写者：任务记在领取它的会话名下（`next` 返回的 `owner`，默认取宿主注入的会话
 id；终端会话用 `--owner <id>` 或 `export LLM_WIKI_OWNER=<id>` 固定一个，后续命令都带同一个）。
@@ -179,15 +198,21 @@ id；终端会话用 `--owner <id>` 或 `export LLM_WIKI_OWNER=<id>` 固定一�
 - `evidence[].quote` 从 raw 逐字复制，不改写、不概括；一句到两句，引文对不上会被拒绝。
   `evidence[].source` 写 `work.sources` 里的来源 key，不要写链接或 raw 路径；观看区由引擎
   渲染成指向 raw 的 Markdown 链接。
-- 新建页面的章节由 `template.body` 固定，不要改章节名、不要删章节；更新页面沿用原有结构。
-  每节按页面类型的固定组合写，模板在 `templates/<type>.md`（concept、entity、process），
-  按 `template` 的类型读对应文件。类型只表示内容形态：要求与规则用 `concept`，组织/系统/
-  人物用 `entity`，可复用的办理步骤用 `process`；`process` 不承诺 agent 能执行，同一主题
-  的要求与步骤写在同一页，不要拆成两页。
-- 新建页面的 `summary` 必填，1–200 字，一句完整的话；更新页面时 `template.evidence`
-  里旧来源的证据要保留，不要删。
-- `links` 由 route 预填，只含提交时已存在或同批已提交的页面 id；提交前再判断一次读者下一步
-  该看哪页（2–5 个），确实没有相关页才留空。更新页只增不删，正文里不要写 `[[page-id]]` 或
+- 新建页面的章节按页面类型固定，不要改章节名、不要删章节；更新页面沿用原有结构。
+  每节按 `templates/<type>.md`（concept、entity、process）的固定组合写。类型只表示内容形态：
+  要求与规则用 `concept`，组织/系统/人物用 `entity`（会议、活动、通知不是 entity，归
+  concept 或主题页的一节），可复用的办理步骤用 `process`；`process` 不承诺 agent 能执行，
+  同一主题的要求与步骤写在同一页，不要拆成两页。
+- 建页前先过可聚合性：标题要能容纳同类第二份来源；一次会议、一份通知、一个日期只能装
+  一份材料的，不建新页，并进主题页的一节或 `skip`。标题用主题名词，不照抄来源文件名、
+  会议名，默认不带日期、文号、期号。
+- 来源明确提到的组织、系统、概念或术语，即使没给出完整定义，也允许建页；只写来源说到的
+  内容，没展开的定义、背景不补，缺口写进 `boundaries.not_covered` 或待补。不要因为
+  “资料没解释”而跳过会被反复引用的实体。
+- 新建页面的 `summary` 必填，1–200 字，一句完整的话；更新页面时旧来源的证据要保留，
+  不要删。
+- `links` 只含提交时已存在或本批同时新建的页面 id；写之前判断读者下一步该看哪页（2–5 个），
+  确实没有相关页才留空。更新页只增不删，正文里不要写 `[[page-id]]` 或
   `## 关联`；已有页补链用 `page link`，批量按共享 raw 来源补链先用 `page link --repair --dry-run` 看计划。`boundaries` 写清覆盖与不覆盖。
 - 推断要标“据此推断”；个人联系方式不写入页面。
 - 页面边界、标题、摘要、合并优先等标准见 [references/curation.md](references/curation.md)。
@@ -317,10 +342,11 @@ python3 <skill>/scripts/wiki.py workflow load "<工作流>" --json
 
 ## 提交失败
 
-- 提交失败会先把任务退回队列。读返回的 `error.message` 与 `error.next`，重新 `next`
-  领取任务（通常还是同一个 id），再改 `.wiki/tasks/<id>/payload.json` 里对应的内容重交；
-  不要拿旧 id 直接重交。
-- 返回 `E_TASK_STALE` 表示任务已被领取、关闭或页面已更新；重新 `next`，不要复用旧 payload。
+- ingest 任务校验失败会保留租约：按 `error.message` 改 `pages/` 或 `skips.json`，再交同一个
+  id；不要重新 `next`。只有 `E_TASK_STALE` 才说明租约已失效。
+- 旧 route/page 任务失败会退回队列：读 `error.message` 与 `error.next`，重新 `next` 领回，
+  再改 `.wiki/tasks/<id>/payload.json` 重交，不要拿旧 id 直接重交。
+- 返回 `E_TASK_STALE` 表示任务已被领取、关闭或页面已更新；重新 `next`，不要复用旧载荷。
 - 返回 `E_INGEST_BUSY`（`next`、`ingest`）表示别的会话正在摄入并占着队列：立刻停止，不要重试、不要等待。
 - 返回 `E_TASK_FOREIGN` 表示任务记在别的会话名下：不要提交，也不要抢过来，交给领取它的会话。
 - 返回 `E_BUSY` 表示另一个 wiki 进程正在这个工作区写账本：等它结束再重试。持有进程死掉

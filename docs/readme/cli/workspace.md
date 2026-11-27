@@ -31,7 +31,7 @@
 ## status
 
 `status [--brief]`。`data`: `{created, sources{状态:数量}, source_total, pages,
-stale_pages, pending, tasks{open,queued,leased,route,page,expired,accepted}, leases,
+stale_pages, pending, tasks{open,queued,leased,ingest,route,page,expired,accepted}, leases,
 next}`。`leases` 是 `[{task, owner}]`，列出当前租约及其归属会话；`next` 在别人持租约时
 给出 `stop: … is already ingesting`，而不是让你去提交。
 `--brief` 只返回 `brief` 一行摘要，没有 `tasks`；完整数量（含 `expired`、`accepted`）用

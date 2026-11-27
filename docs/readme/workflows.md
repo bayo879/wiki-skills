@@ -64,7 +64,7 @@ skills/zj-llm-wiki/workflows/
 ---
 name: intake-backlog
 alias_name: 入库清积压
-description: 把积压的来源跑完 route 与 page 任务，直到没有待处理来源
+description: 把积压的来源跑完 ingest 任务，直到没有待处理来源
 tags:
   - 维护
   - 入库
@@ -74,23 +74,23 @@ tags:
 
 ## 适用
 
-`status` 显示 `pending` 非空，或有 route/page 任务排队时使用；空库先 `init`。
+`status` 显示 `pending` 非空，或有 ingest（兼容期也可能是 route/page）任务排队时使用；空库先 `init`。
 
 ## 步骤
 
 1. tool: **看积压**：`status --json`，记下 `pending` 条数与 `tasks.open`，`next` 的提示决定下一步。
 2. tool: **入库**：有新文件就跑 `ingest --json`；`failed` 与 `oversize` 非空时先报给用户。
-3. tool: **领任务**：`next --kind route --json` 一次领一条，按任务目录里的 `brief.md`、`work.json`
-   执行；定案前先用 `query --task <id> 词...` 登记检索。
+3. tool: **领任务**：`next --kind ingest --json` 一次领一批，按任务目录里的 `brief.md`、`work.json`
+   直接读来源；需要找同主题页时再用 `query --task <id> 词...`。
 4. human: **确认归属**：页面归属或授权拿不准时停下来问用户，不要替用户决定。
-5. tool: **提交**：把结果写进 `.wiki/tasks/<id>/payload.json`，运行 `submit <id> --json`；
-   被拒就按 `error.next` 修正后重交，不要 `release` 掉重来。
+5. tool: **提交**：把页面写进 `.wiki/tasks/<id>/pages/`，跳过写 `skips.json`，运行
+   `submit <id> --json`；被拒就按 `error.message` 改文件后重交同一个 id，不要 `release` 掉重来。
 6. verify: **复核**：`status --json` 的 `pending` 与 `tasks.open` 归零，`stale_pages` 里没有这次动过的页。
 
 ## 判断点
 
-- `E_SOURCE_DRIFT`：raw 在排队期间被改过，重新读来源后重做这条 decision。
-- `E_TASK_UNSUBMITTED`：手头还有领了没交的任务，填完再 `next`，不要并发领。
+- `E_SOURCE_DRIFT`：来源在排队期间被改过，任务已过期；重新读来源、重新 `ingest`，不要复用旧页面文件。
+- `E_TASK_UNSUBMITTED`：手头还有领了没交的任务，写完 `pages/` 再 `submit`，不要并发领。
 - `E_INGEST_BUSY`：别的会话正在摄入，立刻停手，不要重试、不要派子智能体并行。
 - `failed` 里有解析失败的来源：不猜内容，报给用户等修。
 

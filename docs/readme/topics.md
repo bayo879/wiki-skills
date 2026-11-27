@@ -94,7 +94,7 @@ updated: 2026-11-16
 
 ## 检索与摄入
 
-- `ingest` 整目录跳过观看区与旧根 `topics/`，话题不会被当成来源，也不会生成 route/page 任务。
+- `ingest` 整目录跳过观看区与旧根 `topics/`，话题不会被当成来源，也不会生成 ingest/route/page 任务。
 - `query` 先扫描 `<view>/topics/*.md`，再看旧根 `topics/`；命中时放在 `topics`，话题计数
   `topic_matches` 与页面 `matches` 分开。每项带 `name`、`description`、`status`、`path`、
   `origin`（`view` 或 `legacy`），按 `path` 直接打开话题文件。

@@ -4,7 +4,50 @@
 
 返回 [CLI 契约](../cli.md)；所有命令以会话工作区为根目录。
 
-## next
+## 默认：ingest 批任务
+
+`ingest` 默认按批入队 `kind='ingest'` 任务（`batch_sources` 默认 10，`batch_chars` 默认
+20,000）。`next` 默认领到 ingest 任务；`data.tasks[]` 是 `{id, brief, work}`，没有
+`template`。
+
+任务目录里是 `brief.md`、`work.json`、`pages/`、`skips.json`，没有 `payload.json`：
+
+- `brief`: `{goal, description, rules, submit, effect}`。`description` 是一段自然语言，
+  说明“读来源、决定新建/合并/跳过、直接写页”，不是步骤清单。
+- `work`: `{sources, page_count, queries, tree}`；不带全量 `page_index`，这是和旧流程最大的
+  体积差别。
+- 页面写进 `pages/<id>.md`，文件名就是页面 id；frontmatter 写
+  `id/title/type/summary/links/evidence/boundaries`，正文按该类型的固定章节写。多值字段用
+  单行 JSON；`links` 也接受 `[a, b]`：
+
+```markdown
+---
+id: refund-policy
+title: 退款政策
+type: concept
+summary: 签收后 7 天内可申请，原路退回。
+links: [refund-process]
+evidence: [{"source": "docs/a.md", "quote": "签收后七日内可申请退款"}]
+boundaries: {"covered": "线上订单", "not_covered": "线下门店"}
+---
+## 结论
+…
+```
+
+- 没有可归页面的来源写进 `skips.json`：`[{"source": "docs/b.md", "reason": "与已有页重复"}]`；
+  只能列本任务来源。
+- `submit <id>` 一次读全部页面与 skips，校验每个来源被某页 evidence 引用或被 skip、引文逐字
+  命中、类型章节、链接与边界；全部通过后统一写入账本。同一份正文的多个挂载路径是一个
+  覆盖单位，页面 evidence 引到任一挂载路径即可，页面的 `sources` 会自动列全这些路径。
+  校验失败保留租约：按 `error.message` 改 `pages/` 或 `skips.json`，再交同一个 id，不要重新
+  `next`。
+- 已领走的 ingest 任务不会被新一轮 `ingest` 追加来源；新来源留到下一轮再排，避免 agent 的
+  工作集和提交校验集对不上。
+
+## 旧版 route/page 队列：next（兼容期）
+
+> 以下是旧队列的兼容路径，不是默认流程；默认 ingest 见上节。
+
 
 领取 queued 任务，默认 1 个；`--batch N` 只用于调试或批量运维，`--kind` 可限定类型。
 按任务树深度优先，一批只发一棵树：一棵来源树拆出的页面任务没做完，就不发新来源；一批里
@@ -44,7 +87,7 @@ route 里的书写顺序一致。
 `E_TASK_UNSUBMITTED`。租约过期（`TASK_LEASE_SECONDS`，默认 900 秒）后由下一次 `next`
 收回，死会话的租约不会一直占着队列。
 
-## submit
+## 旧版 route/page 队列：submit（兼容期）
 
 `submit <id>`。默认读 `.wiki/tasks/<id>/payload.json`；`--payload <file|->` 可改读别的
 文件（须在根目录内）或从 stdin 读。校验通过才写入并关闭任务；否则返回 `E_*` 并把任务

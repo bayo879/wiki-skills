@@ -23,6 +23,7 @@ sys.dont_write_bytecode = True
 
 from support import Ctx  # noqa: E402  (importing support puts the engine on sys.path)
 from fixtures import workflow_files  # noqa: E402
+import checks_batch  # noqa: E402
 import checks_config  # noqa: E402
 import checks_evidence  # noqa: E402
 import checks_import  # noqa: E402
@@ -76,6 +77,8 @@ def main(argv=None):
         checks_ingest.ingest_and_raw(ctx)
         checks_query.query_candidates(ctx)
         checks_page_flow.page_flow(ctx)
+        checks_batch.batch_flow(ctx)
+        checks_batch.duplicate_raw(ctx)
         checks_pages.batch_pages(ctx)
         checks_import.import_and_restore(ctx)
         checks_links.link_commands(ctx)

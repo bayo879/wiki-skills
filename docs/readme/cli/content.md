@@ -7,8 +7,8 @@
 ## ingest
 
 扫描根目录（跳过隐藏目录、`scan.ignore`、旧根 `workflows/`、`topics/` 与观看区 `<view>/`），解析
-新文件或内容变化的文件，写入 `<view>/raw/`（默认 `wiki/raw/`），并为每个新来源入队任务，
-同一份正文的多个路径合成一条 route 任务。`<view>/raw` 被手改时按整份正文采纳：共享它的
+新文件或内容变化的文件，写入 `<view>/raw/`（默认 `wiki/raw/`），默认把新来源按批入队
+`kind='ingest'` 任务（每批最多 10 份 / 20,000 字符）。旧队列仍走 route 流程：每个 raw 一条 route 任务，同一份正文的多个路径合成一条。`<view>/raw` 被手改时按整份正文采纳：共享它的
 路径一起换摘要，文件留在原名原路径。raw 末尾的 `## 原文来源` 段由引擎生成，链回每个挂载
 来源；旧 raw 缺这段时，`ingest` 会补上而不会改正文。`workflows/` 放可执行工作流，`topics/` 是 wiki 的探索
 层，都不作为摄入来源，摄入时整目录跳过；观看区目录名即使关了发布也仍跳过。工作流与话题
@@ -21,11 +21,12 @@
 
 `data`: `{ingested[{key,raw,parser,digest,size,chars}], unchanged, unsupported[{key,suffix,reason,hint}],
 oversize[{key,message}], failed[{key,message}], vanished, restored, queued_tasks,
-raw_links, orphaned, pending_total, pending, queue{open,queued,leased,route,page}}`。
+raw_links, orphaned, pending_total, pending, queue{open,queued,leased,ingest,route,page}}`。
 `orphaned` 是本轮退休的孤儿页（来源全缺、又没有出入链）：观看区副本删掉、账本里从在册页
 移除，但修订历史留着，`page restore --rev N` 能取回。`raw_links` 是
 本轮为旧 raw 补上“原文来源”段的文件数。`queued_tasks` 只列本次
-新入队的任务 id；`queue` 是提交后的未完成任务快照，`open` 为 `queued` 与 `leased` 之和。
+新入队的任务 id；`queue` 是提交后的未完成任务快照，含 `ingest` 计数，`open` 为
+`queued` 与 `leased` 之和。
 没有新来源时 `queue.open` 可以为 0，此时再跑 `next` 只会得到空任务列表。
 
 超过 `ingest.max_source_bytes` 的文件进 `oversize`，不解析；无文本层的进
@@ -59,8 +60,8 @@ refs}`，`refs`（`pages`/`raws`/`topics`/`workflows`/`missing`）；
 `+N`）。`refs.missing` 的元素是 `{kind, target}`，前四组是字符串数组。`workflows[]` 的字段与
 `workflow search` 的候选相同。
 
-`query --task <id> 词1 词2 ...`：把这次检索登记到任务上，route 任务提交前必须至少登记一次，
-否则 `submit` 报 `E_NO_QUERY`。每个词单独检索、各返上限 5 条，按词分组返回，不并成一次
+`query --task <id> 词1 词2 ...`：把这次检索登记到任务上。旧版 route 任务提交前必须至少登记
+一次，否则 `submit` 报 `E_NO_QUERY`；ingest 任务不强制，按需查同主题页即可。每个词单独检索、各返上限 5 条，按词分组返回，不并成一次
 排序；这次检索只查页面，不带工作流候选。重复的词不重复计配额。配额是 5 个词/1000 字（正文不足 1000 字也给 5 个），超出报
 `E_QUERY_BUDGET`。登记要求任务归本会话：别的会话持有的任务报 `E_TASK_FOREIGN`。每次调用
 追加一行到 `.wiki/tasks/<id>/queries.jsonl`（`{ts,words,hits}`），

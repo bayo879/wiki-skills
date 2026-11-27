@@ -10,7 +10,7 @@
 
 设计前提：**确定性的事交给引擎，语义的事交给 agent。** 扫描、解析、哈希、任务状态、
 引文校验、页面渲染都在 `scripts/` 里（入口 `scripts/wiki.py`）；agent 只领任务、读原文、
-交 JSON 载荷。
+写页面文件或跳过记录。
 知识库状态只存在 `.wiki/wiki.db` 账本中；引擎按账本把页面推送到 `<view>/` 观看区
 （`publish.dir`，默认 `wiki/`），`.wiki/` 里不再保存第二份页面正文。工作流文件是只读能力，
 不写账本。
@@ -25,7 +25,7 @@
 # 在资料所在的工作区根目录摄入（不要 cd 到工作区外；首次运行会自己建 .wiki/）
 python3 <skill>/scripts/wiki.py ingest --json
 
-# 任务循环：next 把任务写进 .wiki/tasks/<id>/，填好其中的 payload.json 后 submit
+# 任务循环：next 把任务写进 .wiki/tasks/<id>/，在 pages/ 写页面（或 skips.json）后 submit
 python3 <skill>/scripts/wiki.py next --json
 python3 <skill>/scripts/wiki.py submit <t_id> --json
 
@@ -52,13 +52,12 @@ Windows 上没有 `python3` 时改用 `py -3`（或指向 3.12+ 的 `python.exe`
 ## 工作方式
 
 1. `ingest` 扫描根目录（跳过隐藏目录、`scan.ignore`、工作流/话题目录与观看区），把新文件或
-   内容变化的文件按正文去重后解析到 `<view>/raw/`（默认 `wiki/raw/`），每个 raw 入队一条
-   **route** 任务，同一份正文的多个路径合成一条。
-2. agent 对每份正文提交决定：`new`（新建页）、`merge`（并入已有页）或 `skip`（不要），
-   `source` 填它的任一挂载路径；一份正文可拆成多条决定、指向不同页。`new` 与 `merge` 会
-   生成 **page** 任务。
-3. agent 读 raw 与已有页，写正文、摘要、证据引文与边界，提交 page 任务。引文去掉空白后
-   必须逐字命中来源文本，否则拒绝写入。
+   内容变化的文件按正文去重后解析到 `<view>/raw/`（默认 `wiki/raw/`），默认按批入队
+   **ingest** 任务（每批最多 10 份 / 20,000 字符）。
+2. agent 读这批来源，决定每个主题是新建页、并入已有页还是跳过；直接在任务目录
+   `pages/<id>.md` 写页面，跳过的来源写进 `skips.json`，不再先交 route 决定。
+3. `submit` 一次校验这批全部页面：来源要有逐字证据或 skip、类型章节齐全、链接与边界合法；
+   引文去掉空白后必须逐字命中来源文本，否则拒绝写入，任务保留租约供原地修正。
 4. 页面以修订形式写入账本，并由引擎推送到 `<view>/pages/<type>/<标题>.md`（观看区）；
    正文只存在账本与观看区两处。来源变化会让引用页变 `stale`，下次 `ingest` 重新排队。
 5. 可执行工作流放在观看区 `workflows/<工作流>/`，由 `WORKFLOW.md`、`scripts/`、
@@ -73,9 +72,10 @@ Windows 上没有 `python3` 时改用 `py -3`（或指向 3.12+ 的 `python.exe`
    页面计数分开。话题由 agent 直接写，不进账本、不排任务；旧根 `<root>/topics/` 只作兼容
    兜底。
 
-任务由引擎排队和回收：`next` 一次给一个，返回 `brief`（做什么、怎么做、提交后的影响）与
-已固定结构的 `template`。agent 只填内容，不接触租约、重试或状态迁移；提交失败时任务回到
-队列，按返回的 `error.next` 修正后重交。
+任务由引擎排队和回收：`next` 一次给一个 `brief` 与 `work`（来源、页面概况、查询配额），
+ingest 任务没有 `template`。agent 只写页面与跳过记录，不接触租约、重试或状态迁移；ingest
+提交失败时任务保留租约，按返回的 `error.message` 改文件后重交同一个 id，旧 route/page 任务
+才退回队列。
 
 ## 边界
 
@@ -94,7 +94,7 @@ Windows 上没有 `python3` 时改用 `py -3`（或指向 3.12+ 的 `python.exe`
 - **工作流不是知识页。** `<view>/workflows/` 不摄入、不进账本、不生成任务；流程以
   `WORKFLOW.md` 为准，事实依据仍以页面和 raw 为准。工作流命令只读，不要求先 `init`。
 - **话题是 wiki 的探索层，不是知识页。** `<view>/topics/` 由 agent 按内置「话题探索」工作流
-  的格式直接写入，不运行 page 任务、不写 `.wiki/`、不排任务；写入不代表已摄入，也不参与
+  的格式直接写入，不运行 ingest/page 任务、不写 `.wiki/`、不排任务；写入不代表已摄入，也不参与
   页面证据校验。
 - **超限文件不解析。** 默认单文件 50 MB（`ingest.max_source_bytes`），按 `oversize` 报告，
   不中止其他文件。

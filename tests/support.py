@@ -49,15 +49,30 @@ def check(results, name, condition, detail=""):
 
 
 def run(root, *args, expect=0, stdin=None, timeout=None):
+    return _run(root, *args, expect=expect, stdin=stdin, timeout=timeout,
+                legacy_ingest=True)
+
+
+def run_batch(root, *args, expect=0, stdin=None, timeout=None):
+    """Run with the new ingest-batch flow (the default for real users)."""
+    return _run(root, *args, expect=expect, stdin=stdin, timeout=timeout,
+                legacy_ingest=False)
+
+
+def _run(root, *args, expect=0, stdin=None, timeout=None, legacy_ingest=True):
+    argv = list(args)
+    if legacy_ingest and argv and argv[0] == "ingest" and "--legacy" not in argv:
+        # 旧测试检查 route/page 任务树；新流程另有 checks_batch 专门覆盖。
+        argv.append("--legacy")
     proc = subprocess.run(
-        [sys.executable, str(SCRIPT), *args, "--json"],
+        [sys.executable, str(SCRIPT), *argv, "--json"],
         cwd=root, capture_output=True, text=True, input=stdin, timeout=timeout,
     )
     payload = json.loads(proc.stdout) if proc.stdout.strip() else {}
     allowed = expect if isinstance(expect, tuple) else (expect,)
     if proc.returncode not in allowed:
         raise AssertionError(
-            f"{' '.join(args)} exited {proc.returncode}, expected {expect}: {proc.stderr or proc.stdout}"
+            f"{' '.join(argv)} exited {proc.returncode}, expected {expect}: {proc.stderr or proc.stdout}"
         )
     return payload
 

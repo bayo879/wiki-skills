@@ -67,7 +67,21 @@ def submit_step(task_id):
 
 
 def render_brief(task_id, brief):
-    """The agent-facing brief as Markdown, next to the payload it fills."""
+    """The agent-facing brief as Markdown, next to the files it fills."""
+    if brief.get("description"):
+        lines = [
+            f"# {brief['goal']}",
+            "",
+            f"本目录 `{task_dir_relative(task_id)}/`：`work.json` 是来源与页面概况，"
+            "`pages/` 放这次要写的页面文件，`skips.json` 放跳过的来源。",
+            "",
+            brief["description"],
+        ]
+        if brief.get("rules"):
+            lines += ["", "## 要求", ""]
+            lines += [f"- {rule}" for rule in brief["rules"]]
+        lines += ["", "## 提交", "", brief["submit"], "", "## 提交后", "", brief["effect"], ""]
+        return "\n".join(lines)
     lines = [
         f"# {brief['goal']}",
         "",
@@ -129,13 +143,18 @@ def route_brief(task_id, sources, queries=None):
             "逐词看命中页的 title、summary 与出入链数；有同主题候选时用 `query --page <id>` 读"
             "covered/not_covered 再决定 merge。命中被截断时换词重查，不要把「没搜到」当成"
             "「没有相似页」。`pending_pages` 里已排队、尚未写入的页面同样可以 merge。",
+            "定页面前先过可聚合性：标题要能容纳同类第二份来源；一次会议、一份通知、一个日期"
+            "只能装一份材料的，不新建页面，并入对应主题页或 skip。title 用主题名词，如"
+            "`部门会议` 而不是 `2026-11-27 部门会议`；不照抄来源文件名、会议名，默认不带日期、"
+            "文号、期号。",
             "填 `payload.json` 的 `decisions[]`：每份正文至少一条 decision，`source` 填它的任一"
             f"挂载路径（{mount_list}），这次决定覆盖该正文的全部路径；action 选 new/merge/skip；"
             "同一份正文含多个可独立检索的主题时拆成多条 decision、指向不同 page；"
             "每条 decision 都必须写 reason；new 还要给 page、title、type，merge 要给 page。"
-            "类型只表示形态：要求与规则用 concept，组织/系统/人物用 entity，可复用的办理步骤用"
-            "process；拿不准用 concept。同一主题的要求与步骤写同一页，不要拆两页；"
-            "写不出一句「是什么/谁/怎么办」的 summary 就 skip，不要为了不丢内容硬建页。",
+            "类型只表示形态：要求与规则用 concept，组织/系统/人物用 entity（会议、活动、通知"
+            "不是 entity，归 concept 或主题页的一节），可复用的办理步骤用 process；拿不准用"
+            "concept。同一主题的要求与步骤写同一页，不要拆两页；写不出一句能概括这一类主题的"
+            "「是什么/谁/怎么办」的 summary 就 skip，不要为了不丢内容硬建页。",
             "`links` 必须逐条判断：这页写完后，读者下一步最该看的 2–5 个页面；只填已存在页，"
             "或同一载荷里 new 的兄弟页；确实没有相关页就留空数组，不要为了凑数乱链。"
             "兄弟页要等被链页面先提交；顺序错会报 `E_LINK_UNRESOLVED`，重新领取后按顺序重试。",
@@ -206,8 +225,46 @@ def page_brief(task_id, inputs, record):
     }
 
 
+def ingest_brief(task_id, sources, page_count):
+    keys = "、".join(item["key"] for item in sources) or "无"
+    return {
+        "goal": "读这批来源，直接决定并写出页面。",
+        "description": (
+            f"这批来源是 {keys}；当前账本有 {page_count} 个页面。"
+            "先读 `work.json` 的 `sources[].raw` 原文，再按需用 `query` 找同主题页。"
+            "每个可保留的主题写一个页面文件到本目录的 `pages/`：文件名就是页面 id，"
+            "形如 `pages/<id>.md`，frontmatter 写 `id/title/type/summary/links/evidence/boundaries`，"
+            "正文按该类型的固定章节写。一次可以写多个页面，也可以更新已有页面。"
+            "没有可归页面的来源写进 `skips.json`，每项是 `{\"source\": \"<来源 key>\", \"reason\": \"...\"}`。"
+            "不需要 `payload.json`；写完直接运行 `submit`。"
+        ),
+        "rules": [
+            "一个页面要能代表一类主题、容纳同类的第二份来源；一次会议、一份通知、一个日期"
+            "只装一份材料的不单独建页，并入主题页或 skip。标题用主题名词，默认不带日期、文号、期号。",
+            "类型只表示形态：要求与规则用 concept，组织/系统/人物用 entity（会议、活动、通知"
+            "不是 entity，归 concept 或主题页的一节），可复用的办理步骤用 process；拿不准用 concept。",
+            "`summary` 写一句能概括这一类主题的「是什么/谁/怎么办」；`evidence` 每条来源至少"
+            "一句逐字引文，数字、日期、文号、责任主体都要能回到原文。只写来源明确说到的内容，"
+            "没展开的不补。",
+            "`boundaries` 必须写 `covered` 与 `not_covered`；`links` 只指向已存在页或本批"
+            "同时新建的页，读者下一步最该看的 2–5 个，确实没有就留空。",
+            "本批每个来源要么出现在某个页面的 `evidence` 里，要么出现在 `skips.json` 里；"
+            "漏掉会拒绝提交。同一份正文的多个挂载路径（`raw_id` 相同）是一个覆盖单位，"
+            "引到任一挂载路径即可，页面 `sources` 会自动列全。",
+        ],
+        "submit": f"运行 `submit {task_id}`；提交时一次校验全部页面，通过后写入账本。",
+        "effect": "提交后引擎写入所有页面、按来源记录完成或跳过，并关闭任务；之后重新运行 `next`。",
+    }
+
+
 def task_packet(task_id, kind, inputs, work):
     """Assemble the only task shape the agent sees."""
+    if kind == "ingest":
+        return {
+            "id": task_id,
+            "brief": ingest_brief(task_id, work["sources"], work.get("page_count", 0)),
+            "work": work,
+        }
     if kind == "route":
         return {
             "id": task_id,

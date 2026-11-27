@@ -87,15 +87,17 @@ warning，0.6.0 起没有类型判无效。
 
 ## 任务状态机约束流程
 
-来源被摄入后不是"agent 自己决定从哪开始"，而是引擎给出 route/page 任务：
+来源被摄入后不是"agent 自己决定从哪开始"，而是引擎给出 ingest 批任务（兼容期仍有 route/page）：
 
-- 一份正文（一个 raw）一条 route 任务，同一份正文的多个路径合在一条里；route 通过后，每个目标页一条 page 任务。
+- 默认一批来源（最多 10 份 / 20,000 字符）一条 ingest 任务；agent 直接读来源、写 `pages/<id>.md` 或 `skips.json`，`submit` 一次校验全部页面。旧队列仍保留一份正文一条 route、每个目标页一条 page 的路径。
 - 任务有 `queued → leased → accepted`，另有终态 `expired`：来源或 raw 副本变化时任务被
   关闭，行保留供审计；领取带 15 分钟租约与递增 epoch。
 - 提交按任务 id 关闭，不需要 epoch；租约过期或已关闭的任务返回 `E_TASK_STALE`，因来源或
-  raw 漂移而 `expired` 的任务返回 `E_SOURCE_DRIFT`，都不会写入。
-- agent 看到的是 brief/template，租约与 epoch 只在引擎内部使用。
-- 校验失败零写入，任务退回队列并记录 `last_error`，修正后重新 `next`。
+  raw 漂移而 `expired` 的任务返回 `E_SOURCE_DRIFT`，都不会写入。ingest 校验失败保留租约，
+  允许原地改 `pages/`、`skips.json` 后重交同一个 id。
+- agent 看到的是 `brief`/`work`（旧任务是 `brief`/`template`），租约与 epoch 只在引擎内部使用。
+- 校验失败零写入；旧 route/page 任务退回队列并记录 `last_error`，ingest 任务保留租约，
+  修正后重交同一个 id。
 
 这样 agent 即使想跳过校验也没有接口；流程本身不是靠提示词约束，而是靠状态与校验。
 

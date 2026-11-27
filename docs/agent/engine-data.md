@@ -23,10 +23,12 @@
 
 ```text
 源文件 → scan_files → extract_text → <view>/raw/<key>-<digest>.md（含原文来源段）+ sources 行
-                                        ↓ enqueue route 任务
+                                        ↓ enqueue ingest 批任务（默认）
+ingest 任务 → 读 pages/*.md 与 skips.json → 校验 → page_revs + links → 推送 → <view>/pages 副本
+
+--legacy：↓ enqueue route 任务
 route 载荷 → 校验 → 页面任务（new/merge）或来源结算（skip）
-page 载荷 / page link / page import / page link --repair → 校验 → page_revs + links → 推送
-→ <view>/pages 副本
+page 载荷 / page link / page import / page link --repair → 校验 → page_revs + links
 
 <view>/workflows/<id>/WORKFLOW.md ──query/scan──→ 工作流命中（只读，不落盘）
                                         └─workflow load→ 全文 + 分类型步骤 + resources

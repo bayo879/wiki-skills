@@ -118,12 +118,19 @@ class TaskStoreMixin:
         (directory / "work.json").write_text(
             json.dumps(work, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
-        skeleton = directory / "payload.json"
-        if not skeleton.exists():
-            skeleton.write_text(
-                json.dumps(packet["template"], ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
+        if row["kind"] == "ingest":
+            # 批任务不填 payload：页面写在 pages/ 下，跳过的来源写进 skips.json。
+            (directory / "pages").mkdir(exist_ok=True)
+            skips = directory / "skips.json"
+            if not skips.exists():
+                skips.write_text("[]\n", encoding="utf-8")
+        else:
+            skeleton = directory / "payload.json"
+            if not skeleton.exists():
+                skeleton.write_text(
+                    json.dumps(packet["template"], ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8",
+                )
         return packet
 
     def open_task_for_page(self, page_id):
@@ -144,7 +151,7 @@ class TaskStoreMixin:
             "SELECT kind, state, COUNT(*) AS n FROM tasks "
             "WHERE state IN ('queued', 'leased', 'expired', 'accepted') GROUP BY kind, state"
         ).fetchall()
-        counts = {"open": 0, "queued": 0, "leased": 0, "route": 0, "page": 0,
+        counts = {"open": 0, "queued": 0, "leased": 0, "ingest": 0, "route": 0, "page": 0,
                   "expired": 0, "accepted": 0}
         for row in rows:
             counts[row["state"]] += row["n"]
@@ -226,16 +233,26 @@ class TaskStoreMixin:
 
     def task_work(self, row):
         inputs = json.loads(row["inputs"])
+        sources = [
+            {
+                "key": view["key"],
+                "raw_id": view["raw_id"],
+                "raw": view["raw"],
+                "chars": view["chars"],
+            }
+            for view in (self.source_view(item) for item in inputs.get("sources", []))
+        ]
+        if row["kind"] == "ingest":
+            # 批任务不带全量 page_index：千页时它接近 200KB，而 agent 可以用 query
+            # 按主题找页，不需要在每轮里重读整个索引。
+            return {
+                "sources": sources,
+                "page_count": len(self.page_ids()),
+                "queries": self.query_view(row),
+                "tree": self._tree_key(row),
+            }
         work = {
-            "sources": [
-                {
-                    "key": view["key"],
-                    "raw_id": view["raw_id"],
-                    "raw": view["raw"],
-                    "chars": view["chars"],
-                }
-                for view in (self.source_view(item) for item in inputs.get("sources", []))
-            ],
+            "sources": sources,
             "page_index": self.page_index(),
             "pending_pages": self.pending_pages(row["id"]),
             "queries": self.query_view(row),

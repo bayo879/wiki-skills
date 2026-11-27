@@ -40,9 +40,9 @@
 - 源文件被删除/改名：下次 `ingest` 标 `missing`，引用页变 `stale`，正文保留。回答时要说明
   "来源已不在原位"。
 - 源文件恢复且摘要不变：自动回到 `done` / `stable`，不需要重写页面。
-- 源文件内容改变：来源回到 `pending`，生成新的 raw，引用页变 `stale`，并重新入队 route 任务。
-  按 route → merge → 重读 raw → 提交新修订的顺序处理；旧结论失效就在正文里改掉，不要只在
-  末尾追加"补充"。
+- 源文件内容改变：来源回到 `pending`，生成新的 raw，引用页变 `stale`，并重新入队 ingest
+  任务。按“重读 raw → 决定 merge/new → 提交新修订”的顺序处理；旧结论失效就在正文里改掉，
+  不要只在末尾追加"补充"。
 
 ## 三、提交被拒
 
@@ -52,7 +52,7 @@
 | --- | --- |
 | `E_EVIDENCE_NOT_FOUND` | 重读 raw，逐字复制引文（比较时忽略空白） |
 | `E_SOURCE_DRIFT` | 来源在领取后被改；重新 `next` 取新任务 |
-| `E_TASK_UNSUBMITTED` | 有领了没交的任务；按 `error.next` 先 `submit <id>`（`payload.json` 与草稿都还在 `.wiki/tasks/<id>/`）或 `release <id>` 再 `next` |
+| `E_TASK_UNSUBMITTED` | 有领了没交的任务；按 `error.next` 先 `submit <id>`（ingest 的 `pages/`、`skips.json` 或旧任务的 `payload.json` 还在 `.wiki/tasks/<id>/`）或 `release <id>` 再 `next` |
 | `E_INGEST_BUSY` | 租约在别的会话名下；立刻停止，不重试、不等待，等那个会话交完或由用户决定接手 |
 | `E_TASK_FOREIGN` | 任务不是本会话领的；不要提交，交给领取它的会话 |
 | `E_TASK_STALE` | 任务已关闭，或提交时租约已过期（`release` 一个已关闭任务也是它）；重新 `next`，丢弃旧载荷，按新任务重做。来源变化导致的过期是 `E_SOURCE_DRIFT` |

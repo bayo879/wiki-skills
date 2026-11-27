@@ -78,7 +78,7 @@ def command_status():
         line = (
             f"{len(rows)} sources ({len(pending)} pending, {by_status.get('unsupported', 0)} unsupported, "
             f"{by_status.get('oversize', 0)} oversize), {len(pages)} pages ({len(stale)} stale), "
-            f"{tasks['route']} route + {tasks['page']} page tasks open"
+            f"{tasks['ingest']} ingest + {tasks['route']} route + {tasks['page']} page tasks open"
         )
         emit("status", wiki.root, line, {"brief": line}, [])
         wiki.close()
@@ -97,7 +97,8 @@ def command_status():
         "stale_pages": stale,
         "pending": pending,
         "tasks": {"open": tasks["open"], "queued": tasks["queued"],
-                  "leased": tasks["leased"], "route": tasks["route"], "page": tasks["page"],
+                  "leased": tasks["leased"], "ingest": tasks["ingest"],
+                  "route": tasks["route"], "page": tasks["page"],
                   "expired": tasks["expired"], "accepted": tasks["accepted"]},
         "leases": leases,
         "next": (f"stop: {', '.join(foreign)} is already ingesting" if foreign
@@ -107,7 +108,7 @@ def command_status():
     emit(
         "status", wiki.root,
         f"{len(rows)} sources ({len(pending)} pending), {len(pages)} pages, "
-        f"{tasks['route']} route + {tasks['page']} page tasks",
+        f"{tasks['ingest']} ingest + {tasks['route']} route + {tasks['page']} page tasks",
         data,
         [f"pending: {key}" for key in pending] or ["pending: none"],
     )
@@ -138,29 +139,46 @@ def command_next():
             )
         ids = ", ".join(task_id for task_id, _ in holders)
         first = open_tasks[0]
+        if first["kind"] == "ingest":
+            finish = (
+                f"finish it first: write pages under {wiki.task_dir(first['id']) / 'pages'} "
+                f"then submit {first['id']}, or release {first['id']} to return it to the queue"
+            )
+        else:
+            finish = (
+                f"finish it first: submit {first['id']} --payload "
+                f"{wiki.task_dir(first['id']) / 'payload.json'}, or release {first['id']} "
+                "to return it to the queue"
+            )
         raise WikiError(
             "E_TASK_UNSUBMITTED",
             f"task {ids} is taken but not submitted",
-            f"finish it first: submit {first['id']} --payload "
-            f"{wiki.task_dir(first['id']) / 'payload.json'}, or release {first['id']} "
-            "to return it to the queue",
+            finish,
             3,
         )
     batch = ARGS.batch or 1
     tasks = []
+    kinds = []
     lines = []
     for row in wiki.claim_tasks(kind=ARGS.kind, batch=max(1, batch), owner=owner):
         item = wiki.materialize_task(row)
         tasks.append(item)
+        kinds.append(row["kind"])
         lines.append(f"{row['id']}  {item['brief']['goal']}")
     data = {"tasks": tasks, "count": len(tasks), "owner": owner}
     if not tasks:
         emit("next", wiki.root, "no queued tasks", data, [])
         wiki.close()
         return 0
-    summary = (
-        f"{len(tasks)} task(s) ready; read each brief, fill its payload.json, then submit"
-    )
+    if any(kind == "ingest" for kind in kinds):
+        summary = (
+            f"{len(tasks)} task(s) ready; read each brief, write pages under its pages/, "
+            "then submit"
+        )
+    else:
+        summary = (
+            f"{len(tasks)} task(s) ready; read each brief, fill its payload.json, then submit"
+        )
     emit("next", wiki.root, summary, data, lines)
     wiki.close()
     return 0

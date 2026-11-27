@@ -61,7 +61,7 @@ python3 tests/selftest.py
 
 `tests/selftest.py` 是端到端契约测试的入口：它建临时工作区，然后按固定顺序调用 `tests/checks_*.py`
 里的检查组（`support.py` 放路径、子进程 helper 与跨组状态 `Ctx`，`fixtures.py` 放工作流/话题样例）；
-覆盖 next 任务包、route/page 提交、工作区越界、观看区推送、import/restore、超限与 dry-run。改引擎行为
+覆盖 next 任务包、ingest 批任务与旧 route/page 提交、工作区越界、观看区推送、import/restore、超限与 dry-run。改引擎行为
 时先补一个检查再改实现，新检查加进对应主题的 `checks_*.py`；入口同时被 CI 调用，不允许跳过或
 `--keep` 写入仓库。
 

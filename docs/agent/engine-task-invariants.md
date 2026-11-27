@@ -44,20 +44,22 @@
     关了发布也不能拿它当来源；换掉名字后旧目录恢复为普通来源，定义、话题、产物不会自动搬迁。
     `sync_view` 对 `pages/` 的手改只告警不覆盖，`README.md` 每次推送重写；`workflows/`、
     `topics/`、`runs/` 不覆盖、不删除。
-15. **route 任务必须登记检索。** `query --task <id> 词...` 每个词独立检索各返 5 条、按词分组，
+15. **旧版 route 任务必须登记检索。** `query --task <id> 词...` 每个词独立检索各返 5 条、按词分组，
     追加一行 `{ts,words,hits}` 到 `<task_dir>/queries.jsonl`；重复词不重复计配额，配额是
     `5 × max(1, ceil(chars/1000))`（`QUERY_BUDGET_CHARS`、`QUERY_WORDS_PER_WINDOW`）。
     `submit_route` 在载荷结构校验之后、写账本之前检查：没登记报 `E_NO_QUERY`，超配额报
     `E_QUERY_BUDGET`；两者都把任务退回队列，查询日志按任务目录保留，任务关闭时一起删掉，
     不留审计历史。`task_work` 把这些数字放进 `work.queries`，route brief 直接读它。
 16. **任务目录只是素材，不是队列。** `next` 领取后把任务物化到
-    `.wiki/tasks/<id>/`（`brief.md`、`work.json`、`payload.json`）；发放仍只由 `next` 决定。
+    `.wiki/tasks/<id>/`；发放仍只由 `next` 决定。默认 ingest 目录有 `brief.md`、`work.json`、
+    `pages/`、`skips.json`，没有 `payload.json`；route/page 目录保留 `payload.json`。
     `payload.json` 只在不存在时写入，重领只刷新 `brief.md` 与 `work.json`，不覆盖 agent 已填
     的内容；未提交的租约任务不重发：本会话报 `E_TASK_UNSUBMITTED`、别的会话报
     `E_INGEST_BUSY`，都指向这个目录并说明归属，租约到期后按现有规则回队，漂移任务置
     `expired`。
     `close_task`/`expire_task` 成功后删目录，残留目录由 `next`、`ingest` 的
-    `cleanup_task_dirs` 清掉。`submit` 默认读该目录的 `payload.json`，`--payload` 只是后备。
+    `cleanup_task_dirs` 清掉。`submit` 对 ingest 读 `pages/` 与 `skips.json`；旧任务默认读
+    `payload.json`，`--payload` 只是后备。
 17. **同一页面同时只有一个未关闭的 page 任务。** 账本里用部分唯一索引
     `tasks_open_page ON tasks(subject) WHERE kind='page' AND state IN ('queued','leased')`
     兜底（`ledger.ensure_open_page_index` 建索引前把重复行置 `expired` 并迁移

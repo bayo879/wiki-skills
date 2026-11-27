@@ -165,6 +165,8 @@ def page_flow(ctx):
     ctx.c_key = route["work"]["sources"][0]["key"]
     check(ctx.results, "route brief requires reason for every decision",
           "每条 decision 都必须写 reason" in " ".join(route["brief"]["steps"]), route["brief"])
+    check(ctx.results, "route brief requires aggregable page titles",
+          "可聚合性" in " ".join(route["brief"]["steps"]), route["brief"])
     run(ctx.root, "submit", route["id"], "--payload", payload_file(
         ctx.root, "update-route.json",
         {"decisions": [{"source": ctx.c_key, "action": "merge", "page": "anti-fraud-restore",

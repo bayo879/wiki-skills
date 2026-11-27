@@ -225,16 +225,25 @@ def command_ingest():
         holder = wiki.open_task_for_raw(row["raw_id"])
         if holder is not None:
             # 这份正文已经在别人的树上：新路径挂上去即可，不另排一棵树。
+            # 页面任务不能挂无关来源；已领走的 ingest 任务也不改它的输入，
+            # 否则 agent 读到的工作集和提交校验的工作集会对不上。
+            if holder["kind"] == "page":
+                continue
+            if holder["kind"] == "ingest" and holder["state"] == "leased":
+                continue
             wiki.attach_task_source(holder["id"], row["key"])
             continue
         by_raw.setdefault(row["raw_id"], []).append(row["key"])
-    for raw_id, keys in by_raw.items():
-        queued.append(
-            wiki.enqueue_task(
-                "route", raw_id,
-                {"sources": [wiki.source_snapshot(key) for key in sorted(keys)]},
+    if getattr(ARGS, "legacy", False):
+        for raw_id, keys in by_raw.items():
+            queued.append(
+                wiki.enqueue_task(
+                    "route", raw_id,
+                    {"sources": [wiki.source_snapshot(key) for key in sorted(keys)]},
+                )
             )
-        )
+    else:
+        queued.extend(_queue_ingest_batches(wiki, by_raw))
     # 没有任何来源指向的旧 raw 行连同文件一起回收，观看区不留孤儿副本。
     reclaimed = wiki.collect_raws()
     # 旧版 raw 没有“原文来源”脚注；ingest 是 raw/ 的维护者，顺手补齐。
@@ -264,12 +273,13 @@ def command_ingest():
         "pending": remaining,
         "queue": {
             "open": counts["open"], "queued": counts["queued"], "leased": counts["leased"],
-            "route": counts["route"], "page": counts["page"],
+            "ingest": counts["ingest"], "route": counts["route"], "page": counts["page"],
         },
     }
+    kind = "route" if getattr(ARGS, "legacy", False) else "ingest"
     emit(
         "ingest", wiki.root,
-        f"ingested {len(fresh)} sources, queued {len(queued)} route tasks; "
+        f"ingested {len(fresh)} sources, queued {len(queued)} {kind} tasks; "
         f"{len(remaining)} pending, {len(retired)} orphan page(s) retired, "
         f"open queue {counts['open']}",
         data,
@@ -278,6 +288,39 @@ def command_ingest():
     )
     wiki.close()
     return 1 if (failed or oversize) else 0
+
+
+def _queue_ingest_batches(wiki, by_raw):
+    """One batch task per group of sources; keep one raw's mount paths together."""
+    if not by_raw:
+        return []
+    size = max(1, int(wiki.config["ingest"].get("batch_sources", 10)))
+    chars_cap = max(1_000, int(wiki.config["ingest"].get("batch_chars", 20_000)))
+    batches = []
+    current = []
+    current_chars = 0
+    for raw_id in sorted(by_raw):
+        entries = [wiki.source_snapshot(key) for key in sorted(by_raw[raw_id])]
+        chars = sum(len(wiki.source_body(entry["key"])) for entry in entries)
+        if current and (len(current) + len(entries) > size
+                        or current_chars + chars > chars_cap):
+            batches.append(current)
+            current = []
+            current_chars = 0
+        current.extend(entries)
+        current_chars += chars
+    if current:
+        batches.append(current)
+    queued = []
+    for entries in batches:
+        identity = ",".join(sorted({entry["raw_id"] or entry["key"] for entry in entries}))
+        queued.append(
+            wiki.enqueue_task(
+                "ingest", "batch-" + digest_text(identity)[:12],
+                {"sources": entries, "batch": True},
+            )
+        )
+    return queued
 
 
 def cited_keys(wiki):

@@ -204,7 +204,11 @@ DEFAULT_CONFIG = {
             "build", "vendor", ".venv", "venv", "__pycache__", ".idea", ".vscode",
         ]
     },
-    "ingest": {"max_source_bytes": 50_000_000},
+    "ingest": {
+        "max_source_bytes": 50_000_000,
+        "batch_sources": 10,
+        "batch_chars": 20_000,
+    },
     "publish": {"dir": "wiki", "enabled": True},
 }
 
