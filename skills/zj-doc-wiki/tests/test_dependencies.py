@@ -264,14 +264,16 @@ class ExtractionIntegrationTests(unittest.TestCase):
                 parsers = mock.Mock()
                 parsers.events = [{"backend": "pymupdf", "status": "installed"}]
                 parsers.parse_pdf.return_value = ("Extracted PDF", "pymupdf")
-                with mock.patch("cli.ingest.ParserDependencies", return_value=parsers), \
+                with mock.patch("catalog.ParserDependencies", return_value=parsers), \
                      mock.patch.object(ingest, "pdf_to_text", return_value=("", "")), \
                      contextlib.redirect_stdout(output):
                     code = cli.main(["ingest", "--json"])
                 self.assertEqual(code, 0)
                 report = json.loads(output.getvalue())["data"]
                 self.assertEqual(report["dependencies"], parsers.events)
-                self.assertEqual(report["ingested"][0]["parser"], "pymupdf")
+                self.assertEqual(report["ingested"], ["source.pdf"])
+                from manifest import load_manifest
+                self.assertEqual(load_manifest(Path.cwd())["sources"]["source.pdf"]["parser"], "pymupdf")
             finally:
                 os.chdir(previous)
 

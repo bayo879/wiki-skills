@@ -1,134 +1,70 @@
-"""Ranked page search used by `query`.
+"""Rank direct Markdown files without an index, writes or dependencies."""
+from pathlib import Path
 
-The scoring is intentionally simple: count query-term hits in title, summary and
-body, then weight title hits 5x and summary hits 3x. `query` pairs these page
-results with topic and workflow candidates, so the page half lives here and stays
-free of command-line state.
-
-Scoring reads the latest revision rows directly instead of going through
-`all_pages`: that call resolves links and status per page, which costs several
-SQL statements per page and is only needed for the handful of results we show.
-"""
-
-from __future__ import annotations
-
-import json
-import re
-
-
-def _latest_rows(wiki):
-    """Latest revision of every page, without the per-page links/status lookups."""
-    return wiki.conn.execute(
-        "SELECT r.page, r.rev, r.meta, r.body FROM page_revs r "
-        "WHERE r.rev = (SELECT MAX(x.rev) FROM page_revs x WHERE x.page = r.page) "
-        "AND r.origin <> 'delete' "
-        "ORDER BY r.page"
-    ).fetchall()
-
-
-def _measure(title_low, summary_low, haystack_low, term):
-    """Return (hits, score) for one lowered term against one lowered page."""
-    hits = haystack_low.count(term)
-    if hits == 0:
-        return 0, 0
-    return hits, hits + 5 * title_low.count(term) + 3 * summary_low.count(term)
-
-
-def _result(wiki, page_id, title, summary, body, score, term):
-    """Build one result record, resolving links and status only for shown pages."""
-    record = wiki.page_record(page_id)
-    meta = record["meta"]
-    return {
-        "id": page_id,
-        "title": title,
-        "type": meta.get("type"),
-        "status": meta.get("status"),
-        "summary": summary,
-        "sources": meta.get("sources", []),
-        "rev": record["rev"],
-        "score": score,
-        "snippet": snippet(body, term),
-    }
-
-
-def search_pages(wiki, terms, limit):
-    """Return (all matching pages as {id, score}, the top `limit` records)."""
-    lowered = [term.lower() for term in terms]
-    matched = []
-    for row in _latest_rows(wiki):
-        meta = json.loads(row["meta"])
-        title = str(meta.get("title", ""))
-        summary = str(meta.get("summary", ""))
-        body = row["body"]
-        haystack_low = f"{title}\n{summary}\n{body}".lower()
-        title_low = title.lower()
-        summary_low = summary.lower()
-        hits = 0
-        score = 0
-        for term in lowered:
-            term_hits, term_score = _measure(
-                title_low, summary_low, haystack_low, term)
-            hits += term_hits
-            score += term_score
-        if hits == 0:
-            continue
-        matched.append((score, row["page"], title, summary, body))
-    matched.sort(key=lambda item: (-item[0], item[1]))
-    results = [
-        _result(wiki, item[1], item[2], item[3], item[4], item[0], terms[0])
-        for item in matched[:max(1, limit)]
-    ]
-    return [{"id": item[1], "score": item[0]} for item in matched], results
-
-
-def search_pages_grouped(wiki, words, limit):
-    """Return [(match_count, top records)] aligned with `words`.
-
-    Each word keeps its own ranking, which is why `query --task` never pools
-    words; one pass over the ledger avoids rescanning every page per word.
-    """
-    lowered = [word.lower() for word in words]
-    limit = max(1, limit)
-    counts = [0] * len(words)
-    buckets = [[] for _ in words]
-    for row in _latest_rows(wiki):
-        meta = json.loads(row["meta"])
-        title = str(meta.get("title", ""))
-        summary = str(meta.get("summary", ""))
-        body = row["body"]
-        haystack_low = f"{title}\n{summary}\n{body}".lower()
-        title_low = title.lower()
-        summary_low = summary.lower()
-        for index, term in enumerate(lowered):
-            hits, score = _measure(title_low, summary_low, haystack_low, term)
-            if hits == 0:
-                continue
-            counts[index] += 1
-            bucket = buckets[index]
-            bucket.append((score, row["page"], title, summary, body))
-            bucket.sort(key=lambda item: (-item[0], item[1]))
-            del bucket[limit:]
-    grouped = []
-    for index, word in enumerate(words):
-        results = [
-            _result(wiki, item[1], item[2], item[3], item[4], item[0], word)
-            for item in buckets[index]
-        ]
-        grouped.append((counts[index], results))
-    return grouped
-
-
-def rank_key(item):
-    return (-item["score"], item["id"])
+from catalog import raw_is_current
+from frontmatter import split_frontmatter
+from manifest import load_manifest
+from pages import read_pages
+import topics
+import workflows
+from validation import check_files, valid_sources
+from workspace import inside_root
 
 
 def snippet(body, term):
-    flat = re.sub(r"\s+", " ", body)
-    index = flat.lower().find(term.lower())
-    if index < 0:
-        return flat[:120]
+    flat = ' '.join(body.split())
+    index = flat.lower().find(term.lower()) if term else 0
     start = max(0, index - 60)
-    end = min(len(flat), index + len(term) + 90)
-    prefix = "..." if start > 0 else ""
-    suffix = "..." if end < len(flat) else ""
-    return prefix + flat[start:end] + suffix
+    return ('...' if start else '') + flat[start:start + 180]
+
+
+def score_text(title, summary, body, terms):
+    title, summary, body = title.lower(), summary.lower(), body.lower()
+    haystack = f'{title}\n{summary}\n{body}'
+    return sum(haystack.count(term) + 5 * title.count(term) + 3 * summary.count(term) for term in terms)
+
+
+def query_files(root: Path, terms: list[str], *, page_id: str | None = None, limit: int = 5) -> dict:
+    terms = [term.lower() for term in terms if term.strip()]
+    limit = max(1, limit)
+    manifest = load_manifest(root)
+    records, _ = read_pages(root)
+    checks = check_files(root)
+    diagnostics = checks['errors'] + checks['warnings']
+    pages, raws = [], []
+    for record in records:
+        meta, body = record['meta'], record['body']
+        title, summary = str(meta.get('title', '')), str(meta.get('summary', ''))
+        score = score_text(title, summary, body, terms)
+        if page_id is not None:
+            if meta.get('id') != page_id:
+                continue
+        elif not score:
+            continue
+        sources = meta.get('sources')
+        stable = valid_sources(sources) and all(
+            s['key'] in manifest['sources'] and manifest['sources'][s['key']]['status'] == 'ready'
+            and manifest['sources'][s['key']]['raw_digest'] == s['raw_digest']
+            and raw_is_current(root, manifest['sources'][s['key']]) for s in sources)
+        pages.append({'id': meta.get('id'), 'title': title, 'summary': summary, 'type': meta.get('type'),
+                      'path': record['path'], 'status': 'stable' if stable else 'stale',
+                      'sources': sources, 'score': score, 'snippet': snippet(body, terms[0] if terms else ''),
+                      **({'body': body, 'meta': meta} if page_id is not None else {})})
+    for key, record in manifest['sources'].items():
+        path = inside_root(root, record['raw'], 'raw', 'keep raw inside workspace')
+        try:
+            _, body = split_frontmatter(path.read_text(encoding='utf-8'))
+        except (OSError, UnicodeError) as error:
+            diagnostics.append({'code': 'E_RAW', 'path': record['raw'], 'message': str(error)})
+            continue
+        current = raw_is_current(root, record)
+        score = score_text(key, '', body, terms)
+        if score:
+            raws.append({'key': key, 'path': record['raw'], 'raw_digest': record['raw_digest'],
+                         'status': record['status'] if current else 'invalid',
+                         'error': record.get('error', '') if current else 'raw integrity check failed',
+                         'score': score, 'snippet': snippet(body, terms[0])})
+    pages.sort(key=lambda p: (-p['score'], str(p['id']), p['path']))
+    raws.sort(key=lambda p: (-p['score'], p['key']))
+    return {'pages': pages[:limit], 'raw': raws[:limit], 'topics': topics.match(root, terms, limit),
+            'workflows': workflows.match(root, terms, limit), 'diagnostics': diagnostics}

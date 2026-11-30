@@ -28,7 +28,7 @@ LibreOffice 用独立用户配置、无界面模式转换，临时产物只在�
 完成或失败后清理；转换超时为 45 秒，坏安装和坏文件会报告 `failed`。
 旧格式冷启动明显慢于直接读取现代格式，不承诺相同速度。
 
-离线或禁止安装时，设置 `.wiki/wiki.json` 的 `ingest.auto_install_dependencies` 为 `false`；
+离线或禁止安装时，设置 `.wiki/manifest.json` 的 `config.ingest.auto_install_dependencies` 为 `false`；
 `--dry-run` 始终不安装依赖，只检测和使用已有工具。扫描件、坏文件、加密文件不会触发反复安装。
 
 ## 内容范围
@@ -43,21 +43,18 @@ LibreOffice 用独立用户配置、无界面模式转换，临时产物只在�
 
 ## 保持快速
 
-常规刷新直接 `ingest`，文件大小、修改时间和原文指纹匹配时不读取和重解析来源。
-同批同格式的相同文件通过有界内存缓存复用提取结果，原文副本也会去重。
+常规刷新直接 `ingest`；始终核对源文件内容指纹，内容相同且 raw 完整时跳过重解析。
 只更新少量文件时用可重复的 `--only`，不要无故使用 `--force`。
+来源各有稳定 raw 路径，不承诺同批解析结果缓存或跨来源 raw 去重。
 
-解析与知识编纂是两阶段：`ingest` 提取文本并排队，`next/submit` 才产出可检索知识页。
-后者含 agent 的取证和主题判断，不能把它的总耗时算成纯文件解析耗时。
-队列保持单写者；减少重复页面、跳过没有新事实的来源，比并行抢任务更有效。
-连续写页使用 `submit <id> --next --json`，直接处理返回的下一任务，减少领取往返；
-页面发布跳过未变化内容的渲染，但仍核对磁盘摘要、关联与来源变化，人工修改不会被覆盖。
+解析与知识编纂是两阶段：`ingest` 提取原文，agent 按[整理标准](curation.md)直接编辑页面。
+没有任务队列或提交步骤，单写者避免同时改同页。
 
 ## 看结果
 
-`ingest --json` 返回 `ingested`、`unchanged`、`unsupported`、`failed`、`oversize` 和 `queue`。
-每个成功条目给 `parser`、`chars`、`size` 与 `raw`，未支持文件给具体 `hint`。
-`failed` 中的坏文件不会中断其余文件；修好后可 `ingest --only "原文件路径" --json` 重试。
-已有来源重解析失败时保留上次可用 raw 和页面，来源标记 failed、页面标记 stale，不宣称旧内容已更新。
-raw 正文被用户修改后，相关旧任务失效并重新排队；只修改 frontmatter 不重写知识页。
-`--dry-run` 同样会实际解析以验证可读性，但不持久化来源和任务。
+`ingest --json` 返回 `ingested`、`unchanged`、`unsupported`、`failed`、`oversize`、`vanished`、
+`truncated` 和 `dependencies`，来源数组中的值是 key；清单记录 parser、size、raw 路径和摘要。
+异常文件不阻断其余来源；修好后可 `ingest --only "原文件路径" --json` 重试。
+重解析失败或来源缺失时保留旧 raw 和页面，status 仍报告异常，不宣称旧内容已更新。
+raw 由摄入维护，手改不被采纳为事实；再次 ingest 会从源文件恢复，知识页不会被 ingest 重写。
+截断会使完成条件不成立，需拆分来源再处理。`--dry-run` 只列扫描候选，不实际解析或写状态。

@@ -48,7 +48,6 @@ def benchmark(files, chars, profile=False):
                 profiler.enable()
             initial, report = run_ingest()
             assert len(report["ingested"]) == files
-            assert report["queue"]["open"] == files
             if profile:
                 profiler.disable()
                 pstats.Stats(profiler).strip_dirs().sort_stats("cumtime").print_stats(18)

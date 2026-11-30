@@ -1,167 +1,118 @@
-"""Page payload validation.
-
-Kept out of wiki.py so the engine's command surface stays under its size
-budget; these rules are pure functions over ledger records the engine passes in.
-"""
-
-from __future__ import annotations
-
-import json
+"""Read-only structural and verbatim-evidence checks for editable pages."""
+from pathlib import Path
 import re
+from urllib.parse import unquote
 
+from catalog import raw_is_current
 from errors import WikiError
-from pages import normalize_links, split_relations
-from tasks import missing_sections
+from frontmatter import split_frontmatter
+from manifest import load_manifest
+from pages import read_pages
+from util import body_digest
 from workspace import inside_root
 
-BODY_MAX_CHARS = 60_000
-SUMMARY_MAX_CHARS = 200
+SECTIONS = {'concept': ['结论', '要点'], 'entity': ['结论', '关键信息'],
+            'process': ['结论', '步骤', '注意事项']}
+EVIDENCE_ROW = re.compile(r'^- \[(.+)\]\(([^)]+)\)[：:]\s*(.+)$')
 
 
-def check_links(page_id, links, known, context=""):
-    """Every edge must point at a page that exists at submit time."""
-    prefix = f"{context}: " if context else ""
-    for link in links:
-        if link == page_id:
-            continue
-        if link not in known:
-            raise WikiError(
-                "E_LINK_UNRESOLVED",
-                f"{prefix}link {link!r} points at no page",
-                "create that page first, or drop the link", 2,
-            )
+def normalized(text):
+    return re.sub(r'\s+', '', text)
 
 
-def validate_page_payload(wiki, row, payload, sources):
-    inputs = json.loads(row["inputs"])
-    page_id = inputs["page"]
-    record = wiki.page_record(page_id) if inputs.get("mode") == "update" else None
-    old_meta = (record or {}).get("meta") or {}
-    old_sources = set(old_meta.get("sources") or [])
-    if not isinstance(payload, dict):
-        raise WikiError("E_PAYLOAD", "page payload must be a JSON object", "", 2)
-    if str(payload.get("page") or "").strip().lower() != page_id:
-        raise WikiError("E_PAYLOAD", f"payload.page must be {page_id!r}",
-                        "the task subject is the only page you may write", 2)
-    title = str(payload.get("title") or "").strip()
-    if not title or len(title) > 120:
-        raise WikiError("E_PAYLOAD", "title must be 1-120 characters", "", 2)
-    page_type = str(payload.get("type") or "").strip()
-    if page_type not in wiki.config["schema"]["types"]:
-        raise WikiError("E_PAYLOAD", f"type {page_type!r} not in schema.types",
-                        f"choose one of: {', '.join(wiki.config['schema']['types'])}", 2)
-    summary = str(payload.get("summary") or "").strip()
-    if not summary:
-        raise WikiError("E_PAYLOAD", "summary must not be empty", "", 2)
-    if len(summary) > SUMMARY_MAX_CHARS:
-        raise WikiError("E_PAYLOAD", f"summary is {len(summary)} chars, max {SUMMARY_MAX_CHARS}",
-                        "move detail into the body", 2)
-    raw_links = payload.get("links") or []
-    if not isinstance(raw_links, list) or any(not isinstance(item, str) for item in raw_links):
-        raise WikiError("E_PAYLOAD", "links must be a list of page ids", "", 2)
-    links = normalize_links(raw_links)
-    known = wiki.page_ids()
-    check_links(page_id, links, known)
-    body = payload.get("body")
-    if body is None and payload.get("body_file"):
-        candidate = inside_root(
-            wiki.root, payload["body_file"], "body_file",
-            "put drafts under .wiki/drafts/",
-        )
-        try:
-            body = candidate.read_text(encoding="utf-8")
-        except OSError as error:
-            raise WikiError("E_PAYLOAD", f"cannot read body_file: {error}", "", 2)
-    if not isinstance(body, str) or not body.strip():
-        raise WikiError("E_PAYLOAD", "body must be non-empty text (or use body_file)", "", 2)
-    if body.lstrip().startswith("---"):
-        raise WikiError("E_PAYLOAD", "body must not start with frontmatter",
-                        "send only the markdown sections; the engine renders frontmatter", 2)
-    # Relations are engine-owned. An older template (or a copied view file) may
-    # still carry the section; drop it instead of storing a second edge source.
-    body = split_relations(body)
-    if inputs.get("mode") == "create":
-        missing = missing_sections(body, page_type)
-        if missing:
-            raise WikiError(
-                "E_PAYLOAD",
-                f"body is missing required section(s): {', '.join(missing)}",
-                "start from the task template.body and fill it; do not rename or drop sections", 2,
-            )
-    if len(body) > BODY_MAX_CHARS:
-        raise WikiError("E_PAYLOAD", f"body is {len(body)} chars, max {BODY_MAX_CHARS}",
-                        "split the page or move detail into linked pages", 2)
-    evidence = payload.get("evidence")
-    if not isinstance(evidence, list) or not evidence:
-        raise WikiError("E_PAYLOAD", "evidence must be a non-empty list of {source, quote}",
-                        "quote at least one sentence from the task sources", 2)
-    available = {item["key"] for item in sources} | old_sources
-    normalized_raws = {}
+def valid_sources(value):
+    return (isinstance(value, list) and bool(value)
+            and all(isinstance(s, dict) and isinstance(s.get('key'), str) and s['key']
+                    and isinstance(s.get('raw_digest'), str) and s['raw_digest'] for s in value))
 
-    def normalized_raw(key):
-        if key not in normalized_raws:
-            normalized_raws[key] = re.sub(r"\s+", "", wiki.source_body(key))
-        return normalized_raws[key]
 
-    for item in evidence:
-        if not isinstance(item, dict):
-            raise WikiError("E_PAYLOAD", "each evidence item must be an object", "", 2)
-        key = item.get("source")
-        quote = str(item.get("quote") or "")
-        if key not in available:
-            raise WikiError(
-                "E_TASK_SCOPE", f"evidence source {key!r} is not in this task",
-                f"task sources: {', '.join(sorted(available))}", 3,
-            )
-        if not quote.strip():
-            raise WikiError("E_PAYLOAD", f"{key}: quote must not be empty", "", 2)
-        raw = normalized_raw(key)
-        if re.sub(r"\s+", "", quote) not in raw:
-            raise WikiError(
-                "E_EVIDENCE_NOT_FOUND",
-                f"quote not found in {key}: {quote[:60]!r}",
-                "re-read the raw source and copy an exact sentence", 2,
-            )
-    if old_meta:
-        cited = {item.get("source") for item in evidence}
-        carried = [
-            item for item in old_meta.get("evidence") or []
-            if isinstance(item, dict) and item.get("source") not in cited
-        ]
-        for item in carried:
-            key = item.get("source")
-            quote = str(item.get("quote") or "")
-            if key not in available:
-                raise WikiError(
-                    "E_PAYLOAD",
-                    f"old evidence cites source {key!r}, which the page does not list",
-                    "resubmit the page with fresh evidence for its sources", 2,
-                )
-            raw = normalized_raw(key)
-            # 来源已经不可用（没有 raw）时没有正文可比，页面本来就是 stale；
-            # 其余情况下旧引文必须仍能逐字命中，不能带着失效证据重写页面。
-            if raw and re.sub(r"\s+", "", quote) not in raw:
-                raise WikiError(
-                    "E_EVIDENCE_NOT_FOUND",
-                    f"old evidence for {key} is no longer in its raw: {quote[:60]!r}",
-                    f"re-read {key} and pass a fresh quote for it in evidence", 2,
-                )
-        evidence.extend(carried)
-    boundaries = payload.get("boundaries")
-    if not isinstance(boundaries, dict) or not str(boundaries.get("covered") or "").strip() \
-            or not str(boundaries.get("not_covered") or "").strip():
-        raise WikiError("E_PAYLOAD", "boundaries.covered and boundaries.not_covered are required",
-                        "state what the page covers and what it deliberately leaves out", 2)
-    old_links = (old_meta.get("links") or []) if old_meta else []
-    merged_links = normalize_links(list(links) + list(old_links))
-    meta = {
-        "id": page_id,
-        "title": title,
-        "type": page_type,
-        "summary": summary,
-        "sources": sorted(available),
-        "links": [link for link in merged_links if link != page_id],
-        "evidence": evidence,
-        "boundaries": boundaries,
-    }
-    return meta, body, evidence, boundaries
+def check_files(root: Path) -> dict:
+    manifest = load_manifest(root)
+    records, errors = read_pages(root)
+    warnings = []
+    for key, record in manifest['sources'].items():
+        if record['raw_digest'] and not raw_is_current(root, record):
+            errors.append({'code': 'E_RAW', 'path': record['raw'],
+                           'message': f'raw missing or inconsistent with manifest: {key}'})
+    ids = {}
+    for page in records:
+        meta = page['meta']
+        identity = meta.get('id')
+        if isinstance(identity, str) and identity.strip():
+            ids.setdefault(identity, []).append(page['path'])
+    for page in records:
+        path, meta, body = page['path'], page['meta'], page['body']
+        def report(code, message):
+            errors.append({'code': code, 'path': path, 'message': message})
+        identity = meta.get('id')
+        if not isinstance(identity, str) or not identity.strip():
+            report('E_META', 'id must be non-empty text')
+        elif len(ids[identity]) > 1:
+            report('E_ID', f'duplicate id: {identity}')
+        for field in ['title', 'summary']:
+            value = meta.get(field)
+            if not isinstance(value, str) or not value.strip() or (field == 'summary' and len(value) > 200):
+                report('E_META', f'{field} must be non-empty text; summary max 200 characters')
+        kind = meta.get('type')
+        if not isinstance(kind, str) or kind not in SECTIONS:
+            report('E_META', 'type must be concept, entity or process')
+            kind = 'concept'
+        boundaries = meta.get('boundaries')
+        if (not isinstance(boundaries, dict) or any(not isinstance(boundaries.get(k), list)
+                or any(not isinstance(x, str) for x in boundaries[k]) for k in ['covered', 'not_covered'])):
+            report('E_META', 'boundaries requires covered/not_covered text arrays')
+        links = meta.get('links')
+        if not isinstance(links, list) or any(not isinstance(link, str) for link in links):
+            report('E_META', 'links must be an id array')
+        else:
+            for link in links:
+                if link not in ids:
+                    report('E_LINK', f'unknown page id: {link}')
+        headings = re.findall(r'^## (.+?)\s*$', body, re.M)
+        for section in SECTIONS[kind] + ['依据']:
+            if section not in headings:
+                report('E_SECTION', f'missing section: {section}')
+        sources = meta.get('sources')
+        if not valid_sources(sources):
+            report('E_META', 'sources requires non-empty {key,raw_digest} array')
+            sources = []
+        source_map = {s['key']: s for s in sources}
+        evidence = body.split('## 依据\n', 1)[-1] if '## 依据\n' in body else ''
+        evidence = re.split(r'^## ', evidence, maxsplit=1, flags=re.M)[0]
+        cited = set()
+        for line in evidence.splitlines():
+            if not line.strip():
+                continue
+            match = EVIDENCE_ROW.match(line)
+            if not match:
+                report('E_QUOTE', 'evidence must use - [source key](relative raw path)：verbatim quote')
+                continue
+            key, target, quote = match.groups()
+            key = re.sub(r'\\([\\\[\]])', r'\1', key)
+            record = manifest['sources'].get(key)
+            if key not in source_map or record is None:
+                report('E_SOURCE', f'unknown or undeclared source: {key}')
+                continue
+            cited.add(key)
+            try:
+                raw_path = inside_root(root, (root / path).parent / unquote(target), 'evidence', 'link to workspace raw')
+                expected = inside_root(root, record['raw'], 'raw', 'keep raw in workspace')
+                if raw_path != expected:
+                    report('E_RAW', f'wrong raw target for {key}')
+                    continue
+                raw_meta, raw_body = split_frontmatter(raw_path.read_text(encoding='utf-8'))
+                if raw_meta.get('source') != key or body_digest(raw_body) != record['raw_digest']:
+                    report('E_RAW', f'raw metadata or body changed: {key}')
+                if not normalized(quote) or normalized(quote) not in normalized(raw_body):
+                    report('E_QUOTE', f'quote not found in raw: {key}')
+            except (OSError, UnicodeError, WikiError) as error:
+                report('E_RAW', f'cannot read evidence for {key}: {error}')
+        for key, source in source_map.items():
+            record = manifest['sources'].get(key)
+            if record is None:
+                report('E_SOURCE', f'unknown source: {key}')
+            elif source['raw_digest'] != record['raw_digest'] or record['status'] != 'ready':
+                warnings.append({'code': 'W_STALE', 'path': path, 'message': f'stale source: {key}'})
+            if key not in cited:
+                report('E_QUOTE', f'source has no evidence: {key}')
+    return {'errors': errors, 'warnings': warnings, 'counts': {'pages': len(records), 'sources': len(manifest['sources'])}}

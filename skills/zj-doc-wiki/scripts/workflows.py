@@ -1,34 +1,4 @@
-"""Read-only executable workflows stored under `<view>/workflows/`.
-
-A workflow is shaped like a skill:
-
-    <view>/workflows/<id>/WORKFLOW.md     flow + frontmatter
-    <view>/workflows/<id>/scripts/        executable helpers
-    <view>/workflows/<id>/references/     notes read on demand
-
-The legacy `<root>/workflows/` directory is read only as a fallback.
-
-A workflow is executable: every step in its `## 步骤` section carries one of
-`tool:`, `human:`, `agent:` or `verify:`. The engine reads those markers so
-`workflow load` can tell an agent which steps call a tool, which need a human,
-which it decides itself, and which verify an earlier result. A workflow with
-typed steps but no `tool:` step is a manual procedure: it is invalid here and
-belongs on a `process` page. Files written before the contract existed are
-still readable with a warning; `UNTYPED_ALLOWED` is flipped off in 0.6.0.
-
-Workflows are not knowledge pages: `ingest` skips the directory, nothing is
-written to `.wiki/`, and `query` reads the files directly. This keeps a flow
-editable without re-ingesting it, while `workflow load` still returns the full
-flow plus an inventory of the support files.
-
-The skill also ships built-in workflows under `<skill>/workflows/`. They are
-read-only and always available, and a project workflow with the same id takes
-precedence, so a project can override the default flow. Built-in flows are
-self-contained: they list no resources and report `skill_path` (relative to
-the skill's own `workflows/` directory) instead of the workspace-relative
-`path`/`main` a project workflow carries.
-"""
-
+"""Read-only project wiki/workflows and skill built-ins; typed executable steps."""
 from __future__ import annotations
 
 import os
@@ -55,99 +25,39 @@ BUILTIN_DIR = "workflows"
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 
 
-def workflow_root(root, view_root=None):
-    if view_root is not None:
-        return Path(view_root)
-    return Path(root) / WORKFLOW_DIR
+def workflow_root(root):
+    return Path(root) / 'wiki' / WORKFLOW_DIR
 
 
-def workflow_roots(root, view_root=None):
-    """Existing project workflow directories, view first, then legacy root."""
-    bases = []
-    if view_root is not None:
-        bases.append(Path(view_root))
-    bases.append(Path(root) / WORKFLOW_DIR)
-    roots = []
-    for base in bases:
-        if base.is_dir() and base not in roots:
-            roots.append(base)
-    return roots
+def workflow_roots(root):
+    base = workflow_root(root)
+    return [base] if base.is_dir() else []
 
 
 def builtin_root():
     return SKILL_ROOT / BUILTIN_DIR
 
 
-def inventory(root, view_root=None):
-    """List every workflow directory, valid or not."""
+def inventory(root):
+    entries = scan(root)
+    return {'root': 'wiki/workflows',
+            'roots': [path.relative_to(root).as_posix() for path in workflow_roots(root)],
+            'count': len(entries), 'valid': sum(e['valid'] for e in entries),
+            'warned': sum(bool(e['warnings']) for e in entries),
+            'workflows': [_public(e) for e in entries]}
+
+
+def scan(root, builtin=True):
+    """Project IDs override built-ins, including invalid project definitions."""
+    from workspace import inside_root
     root = Path(root)
-    entries = scan(root, view_root=view_root)
-    paths = workflow_roots(root, view_root=view_root)
-    roots = [path.relative_to(root).as_posix() for path in paths]
-    if roots:
-        first = roots[0]
-    elif view_root is not None:
-        first = Path(view_root).relative_to(root).as_posix()
-    else:
-        first = WORKFLOW_DIR
-    return {
-        "root": first,
-        "roots": roots,
-        "count": len(entries),
-        "valid": sum(1 for entry in entries if entry["valid"]),
-        "warned": sum(1 for entry in entries if entry["warnings"]),
-        "workflows": [_public(entry) for entry in entries],
-    }
-
-
-def scan(root, builtin=True, view_root=None):
-    """Return project workflows (view, legacy root), then built-ins.
-
-    The view wins over the legacy root and the legacy root wins over a built-in
-    with the same id. Invalid directories still occupy their id.
-    """
-    root = Path(root)
-    entries = []
-    seen = set()
-    if view_root is not None:
-        for child in _children(Path(view_root)):
-            if child.name in seen:
-                continue
-            seen.add(child.name)
-            entries.append(_entry(
-                root, child, origin="view",
-                legacy_path=_legacy_conflict(root, child),
-            ))
-    for child in _children(root / WORKFLOW_DIR):
-        if child.name in seen:
-            continue
-        seen.add(child.name)
-        entries.append(_entry(root, child, origin="legacy"))
-    if not builtin:
-        return entries
-    seen.update(entry["id"] for entry in entries)
-    base = builtin_root()
-    for child in _children(base):
-        if child.name in seen:
-            continue
-        entries.append(_builtin_entry(base, child))
+    base = inside_root(root, workflow_root(root), 'workflows', 'keep workflows inside workspace')
+    entries = [_entry(root, child, origin='project') for child in _children(base)]
+    seen = {e['id'] for e in entries}
+    if builtin:
+        base = builtin_root()
+        entries.extend(_builtin_entry(base, child) for child in _children(base) if child.name not in seen)
     return entries
-
-
-def _legacy_conflict(root, child):
-    """Return the legacy WORKFLOW path when both definitions exist and differ."""
-    view_main = child / WORKFLOW_FILE
-    legacy_main = Path(root) / WORKFLOW_DIR / child.name / WORKFLOW_FILE
-    if not view_main.is_file() or not legacy_main.is_file():
-        return None
-    try:
-        if view_main.read_text(encoding="utf-8", errors="replace") == legacy_main.read_text(
-            encoding="utf-8", errors="replace"
-        ):
-            return None
-    except OSError:
-        return None
-    return f"{WORKFLOW_DIR}/{child.name}/{WORKFLOW_FILE}"
 
 
 def _children(base):
@@ -166,12 +76,12 @@ def _children(base):
         return []
 
 
-def load(root, workflow_id, view_root=None):
+def load(root, workflow_id):
     """Return one workflow's flow, metadata, step inventory and resources."""
     workflow_id = _valid_id(workflow_id)
     root = Path(root)
     entry = next(
-        (item for item in scan(root, view_root=view_root) if item["id"] == workflow_id),
+        (item for item in scan(root) if item["id"] == workflow_id),
         None,
     )
     if entry is None:
@@ -207,13 +117,13 @@ def load(root, workflow_id, view_root=None):
     }
 
 
-def match(root, terms, limit, builtin=True, view_root=None):
+def match(root, terms, limit, builtin=True):
     """Rank valid workflows against search terms; reads only files."""
     terms = [term for term in terms if term]
     if not terms:
         return []
     scored = []
-    for entry in scan(root, builtin=builtin, view_root=view_root):
+    for entry in scan(root, builtin=builtin):
         if not entry["valid"]:
             continue
         fields = (
@@ -261,7 +171,7 @@ def _builtin_entry(base, directory):
     return entry
 
 
-def _entry(root, directory, source="project", origin="view", legacy_path=None):
+def _entry(root, directory, source="project", origin="project"):
     root = Path(root)
     record = {
         "id": directory.name,
@@ -284,9 +194,6 @@ def _entry(root, directory, source="project", origin="view", legacy_path=None):
         "verify_steps": [],
         "warnings": [],
     }
-    if legacy_path:
-        record["legacy_path"] = legacy_path
-        record["legacy_conflict"] = True
     if not _within(root, directory):
         record["error"] = "workflow directory escapes the workspace root"
         return record
@@ -377,9 +284,6 @@ def _public(entry):
         "verify_steps": len(entry["verify_steps"]),
         "warnings": entry["warnings"],
     }
-    if entry.get("legacy_conflict"):
-        item["legacy_path"] = entry["legacy_path"]
-        item["legacy_conflict"] = True
     return item
 
 
