@@ -9,7 +9,7 @@
 3. 按来源 key 在 `.wiki/manifest.json` 找到 raw 路径；读 raw frontmatter 的 raw_digest 与正文。
    raw_digest 是提取正文摘要，不是源文件 digest；如两者记录不一致先处理异常，不猜值。
 4. 用 `query "主题词" --json` 查已有页，再 `query --page <id> --json` 读全页。
-   同主题直接编辑旧文件；新主题才在 `wiki/pages/` 新建文件。不领取任务、不写 payload、不 submit。
+   同主题直接编辑旧文件；新主题才在 `wiki/pages/` 新建文件。
 5. 按对应模板填写元数据和章节，保留旧页仍有效的事实、手改内容与证据。无依据手改不能包装成
    已核验事实，保留为待确认说明并向用户指出；不能为通过检查直接删除用户内容。
 6. 写完运行 `check --json`，按 path/code/message 修复；再运行 `status --json`。
