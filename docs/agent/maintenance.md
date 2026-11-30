@@ -5,13 +5,13 @@
 ## 定义与同步
 
 - 命令、信封、字段、退出码：以 [CLI 契约](../readme/cli.md) 为产品定义，对照
-  [命令实现](../../skills/zj-doc-wiki/scripts/cli/__init__.py) 和文件契约测试维护。
+  [命令实现](../../skills/zj-llm-wiki/scripts/cli/__init__.py) 和文件契约测试维护。
 - 技能首页面向没有技术背景的使用者，重点说明能做什么、处理过程、完成范围与异常；
-  不展开代码、命令和内部字段。agent 执行细节通过[操作手册](../../skills/zj-doc-wiki/references/operations.md)
-  引入，整理规则见[整理标准](../../skills/zj-doc-wiki/references/curation.md)；页面示例只在
-  [模板目录](../../skills/zj-doc-wiki/templates/) 按类型维护。
-- 解析依赖与边界：[解析说明](../../skills/zj-doc-wiki/references/parsing.md)；恢复步骤只在
-  [恢复手册](../../skills/zj-doc-wiki/references/recovery.md) 定义。
+  不展开代码、命令和内部字段。agent 执行细节通过[操作手册](../../skills/zj-llm-wiki/references/operations.md)
+  引入，整理规则见[整理标准](../../skills/zj-llm-wiki/references/curation.md)；页面示例只在
+  [模板目录](../../skills/zj-llm-wiki/templates/) 按类型维护。
+- 解析依赖与边界：[解析说明](../../skills/zj-llm-wiki/references/parsing.md)；恢复步骤只在
+  [恢复手册](../../skills/zj-llm-wiki/references/recovery.md) 定义。
 - 工作流和话题：[工作流](../readme/workflows.md)、[话题](../readme/topics.md)；改行为同时检查
   内置流程、步骤解析、检索测试，不能残留旧根兜底或观看区发布约定。
 - 内部布局与数据不变量：[引擎](engine.md)、[数据](engine-data.md)、[不变量](engine-invariants.md)。

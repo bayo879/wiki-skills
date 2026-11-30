@@ -1,7 +1,7 @@
 # llm-wiki
 
 把本地资料整理成可检索、可追溯的 Markdown 知识库。交付物是
-[浙江-文档智库技能](skills/zj-doc-wiki/SKILL.md)，要求 Python 3.12+，没有服务端或构建步骤。
+[浙江-知识库wiki](skills/zj-llm-wiki/SKILL.md)，要求 Python 3.12+，没有服务端或构建步骤。
 现代 Office 使用标准库解析；PDF 和旧格式按需检测、安装解析依赖。
 
 **Markdown 文件就是知识库本体。** Python 负责扫描、解析、指纹、检索和只读检查；agent 读原文、
@@ -23,7 +23,7 @@ python3 <skill>/scripts/wiki.py check --json
 python3 <skill>/scripts/wiki.py workflow list --json
 ```
 
-`ingest` 只提取原文；只读 `context` 提供待整理来源、页面目录和已知引用。agent 按[整理标准](skills/zj-doc-wiki/references/curation.md)阅读、合并与复核，新来源与更新来源共用流程。
+`ingest` 只提取原文；只读 `context` 提供待整理来源、页面目录和已知引用。agent 按[整理标准](skills/zj-llm-wiki/references/curation.md)阅读、合并与复核，新来源与更新来源共用流程。
 无新增事实的来源可记录当前摘要和理由的 `skip`。最后运行 `check` 与 `status`：只有检查通过、
 无来源异常且 `complete=true`，才可报告本轮已知资料处理完成；这不是全文语义覆盖证明。
 
@@ -48,7 +48,7 @@ wiki/runs/              工作流中间结果与交付物
 - 默认文件上限 50 MB、提取正文上限 4,000,000 字符；截断是异常，不能当全文处理完成。
 - 不 OCR、不上传资料、不运行宏；复杂表格、扫描页和公式缓存需要人工核对。
 - 缺依赖可能访问包源或调用已有系统包管理器；可在清单配置关闭自动安装。详见
-  [解析边界](skills/zj-doc-wiki/references/parsing.md)。不安装 Python 本身、不改 PATH、不自行提权。
+  [解析边界](skills/zj-llm-wiki/references/parsing.md)。不安装 Python 本身、不改 PATH、不自行提权。
 - 所有读写限制在当前工作区，`--root` 只允许当前目录或子目录。单写者约定，不提供并发协调。
 - 不迁移旧 SQLite 库、不自动创建或提交 Git。备份应同时覆盖源文件、`wiki/` 和 `.wiki/manifest.json`。
 
@@ -65,6 +65,5 @@ wiki/runs/              工作流中间结果与交付物
 python3 -B tests/selftest.py --json
 ```
 
-统一入口在临时工作区运行文件优先契约、文档提取及依赖测试；不会拿开发目录当知识库。
-测试代码位于 `tests/`，技能自带解析测试位于 `skills/zj-doc-wiki/tests/`。
+统一入口运行 `tests/` 下的文件优先契约测试；涉及知识库写入的测试使用临时工作区，不会拿开发目录当知识库。
 过程设计和计划留在本地，不提交。Rust 实现已归档于 `rust-archive-2026-11-13`。

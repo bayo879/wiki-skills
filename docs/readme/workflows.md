@@ -11,7 +11,7 @@ scripts 和 references；只扫描一级工作流目录，项目同 id 优先技
 
 frontmatter 的 description 必填，name 为机器名，alias_name 为展示名，tags 辅助检索。
 正文包含适用、步骤、判断点和完成标准；详细执行规范统一见
-[技能说明](../../skills/zj-doc-wiki/references/workflows.md)。
+[技能说明](../../skills/zj-llm-wiki/references/workflows.md)。
 
 步骤在第一个「## 步骤」章节的非空顶层列表中，每项以 tool/human/agent/verify 加冒号标注，
 且标记后须有内容。至少一个工具步骤，纯人工办理流程通常应为 process 知识页。四类步骤分别表示工具调用、

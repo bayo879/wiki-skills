@@ -1,6 +1,6 @@
 # 引擎内部
 
-对象是 [scripts](../../skills/zj-doc-wiki/scripts/)；无数据库或任务状态机。
+对象是 [scripts](../../skills/zj-llm-wiki/scripts/)；无数据库或任务状态机。
 
 ## 职责
 

@@ -100,4 +100,4 @@ load 给出正文、分类步骤和资源清单，执行前核对适用范围并
 普通 query/status/context/check/workflow/version 均只读，空工作区也不创建 `.wiki/`。
 ingest 与 skip 写清单，单写者协作；不提供锁、队列、租约、修订数据库或自动 Git。
 旧库检测到 `.wiki/wiki.db` 会拒绝，不做迁移；不要以删除数据库作为未经确认的恢复步骤。
-错误恢复见[技能恢复手册](../../skills/zj-doc-wiki/references/recovery.md)。
+错误恢复见[技能恢复手册](../../skills/zj-llm-wiki/references/recovery.md)。

@@ -31,7 +31,7 @@ tags:
 6. **产物有合规落点**：按任务主题建目录，最终产出放该目录的 `output/`，不落工作区根目录。
 7. **层级清楚**：改技能行为或命令面 → 技能维护；只是本项目做法 → 项目目录
    `wiki/workflows/`；确实全场景通用且技能维护者认可 → 内置
-   `skills/zj-doc-wiki/workflows/`（内置只读、随技能分发）。旧根 workflows/ 不再读取。
+   `skills/zj-llm-wiki/workflows/`（内置只读、随技能分发）。旧根 workflows/ 不再读取。
 
 ## 前置检查
 
@@ -47,7 +47,7 @@ tags:
 3. human: **条件确认**：任一前提不过时，先给替代方案并等用户确认；用户确认仍要建时，把缺口
    写进 `## 边界` 或「不做」，不假装已满足。前提全过时给出目录名、层级与产出位置。
 4. agent: **定 id 与层级**：id 用英文；项目版写 `wiki/workflows/<id>/`，内置版写
-   `skills/zj-doc-wiki/workflows/<id>/` 并由技能维护者提交。
+   `skills/zj-llm-wiki/workflows/<id>/` 并由技能维护者提交。
 5. agent: **起草 WORKFLOW.md**：frontmatter 写 `name`（英文机器名）、`description`（一句
    “从什么到什么”的完整句）、`alias_name`（中文展示名）、`tags`（用户会说出但名字里没有的词）；
    正文含 `## 适用`（标题必须精确，写触发词与不适用场景）、`## 前置检查`、`## 步骤`、

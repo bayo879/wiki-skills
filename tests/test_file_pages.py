@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills/zj-doc-wiki/scripts'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills/zj-llm-wiki/scripts'))
 import pages
 import validation
 from catalog import ingest_sources
@@ -56,7 +56,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual(self.check()['errors'], [])
 
     def test_three_page_templates_validate(self):
-        templates = Path(__file__).resolve().parents[1] / 'skills/zj-doc-wiki/templates'
+        templates = Path(__file__).resolve().parents[1] / 'skills/zj-llm-wiki/templates'
         record = load_manifest(self.root)['sources']['资料.txt']
         for kind in ['concept', 'entity', 'process']:
             text = (templates / f'{kind}.md').read_text().replace('SOURCE_KEY', '资料.txt').replace('RAW_DIGEST', record['raw_digest']).replace('RAW_FILENAME', Path(record['raw']).name)
@@ -70,7 +70,7 @@ class PageTests(unittest.TestCase):
         original.rename(self.root / '报告[最终].txt')
         ingest_sources(self.root)
         record = load_manifest(self.root)['sources']['报告[最终].txt']
-        template = Path(__file__).resolve().parents[1] / 'skills/zj-doc-wiki/templates/concept.md'
+        template = Path(__file__).resolve().parents[1] / 'skills/zj-llm-wiki/templates/concept.md'
         text = template.read_text().replace('SOURCE_KEY', '报告[最终].txt').replace('RAW_DIGEST', record['raw_digest']).replace('RAW_FILENAME', Path(record['raw']).name)
         target = self.root / 'wiki/pages/brackets.md'
         target.parent.mkdir(parents=True)

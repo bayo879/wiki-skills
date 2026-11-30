@@ -3,13 +3,13 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / 'skills/zj-doc-wiki/scripts'
+SCRIPTS = ROOT / 'skills/zj-llm-wiki/scripts'
 
 
 class DistributionTests(unittest.TestCase):
     def test_skill_navigation_and_description(self):
         import re
-        skill = ROOT / 'skills/zj-doc-wiki'
+        skill = ROOT / 'skills/zj-llm-wiki'
         homepage = (skill / 'SKILL.md').read_text()
         description = re.search(r'^description: (.+)$', homepage, re.M)
         self.assertIsNotNone(description)

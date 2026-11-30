@@ -2,7 +2,7 @@
 
 实际资产是原始资料、wiki 内的原文与页面，以及 .wiki/manifest.json。先备份，不自动删清单或
 旧数据库，不用空状态掩盖未处理资料。完整处置步骤统一在随技能分发的
-[恢复手册](../../skills/zj-doc-wiki/references/recovery.md)。
+[恢复手册](../../skills/zj-llm-wiki/references/recovery.md)。
 
 来源失败、缺失、超限或截断时旧内容保留，但不表示已经更新；修复来源后重新摄入。
 页面手改直接生效，无需同步；更新前先读旧页，检查失败按实际文件修复，不回滚用户修改。

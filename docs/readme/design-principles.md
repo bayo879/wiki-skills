@@ -16,8 +16,8 @@ Python 负责扫描、解析、来源指纹、检索、结构与引文检查。�
 
 ## 交付与边界
 
-交付物是整个 skills/zj-doc-wiki 技能目录，无常驻服务。首页面向普通使用者，技术执行细节在
-[操作手册](../../skills/zj-doc-wiki/references/operations.md)。核心要求 Python 3.12+；
+交付物是整个 skills/zj-llm-wiki 技能目录，无常驻服务。首页面向普通使用者，技术执行细节在
+[操作手册](../../skills/zj-llm-wiki/references/operations.md)。核心要求 Python 3.12+；
 现代 Office 使用标准库读取 XML，额外解析依赖按配置安装，不等于完全离线。
 不 OCR、不上传资料，不为扫描件下载模型。单写者约定与单文件原子替换不是跨文件事务。
 

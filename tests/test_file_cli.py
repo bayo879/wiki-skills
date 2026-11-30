@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-ENTRY = Path(__file__).resolve().parents[1] / 'skills/zj-doc-wiki/scripts/wiki.py'
+ENTRY = Path(__file__).resolve().parents[1] / 'skills/zj-llm-wiki/scripts/wiki.py'
 
 
 class CLITests(unittest.TestCase):

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-SCRIPTS = Path(__file__).resolve().parents[1] / 'skills/zj-doc-wiki/scripts'
+SCRIPTS = Path(__file__).resolve().parents[1] / 'skills/zj-llm-wiki/scripts'
 sys.path.insert(0, str(SCRIPTS))
 from catalog import ingest_sources
 from errors import WikiError

@@ -14,8 +14,8 @@
 - 改引擎：[布局](docs/agent/engine.md)、[数据](docs/agent/engine-data.md)、
   [文件不变量](docs/agent/engine-invariants.md)、[协作与中断](docs/agent/engine-task-invariants.md)。
 - 命令与字段：[CLI](docs/readme/cli.md)。
-- 工作流：[产品说明](docs/readme/workflows.md) 与[步骤实现](skills/zj-doc-wiki/scripts/workflow_steps.py)。
-- 话题：[话题说明](docs/readme/topics.md) 与[内置探索流程](skills/zj-doc-wiki/workflows/topic-exploration/WORKFLOW.md)。
+- 工作流：[产品说明](docs/readme/workflows.md) 与[步骤实现](skills/zj-llm-wiki/scripts/workflow_steps.py)。
+- 话题：[话题说明](docs/readme/topics.md) 与[内置探索流程](skills/zj-llm-wiki/workflows/topic-exploration/WORKFLOW.md)。
 - 技能、文档和提交：[维护规则](docs/agent/maintenance.md)；改完同轮检索核实。
 
 ## 概念边界
