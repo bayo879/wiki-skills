@@ -13,15 +13,17 @@ frontmatter 的 description 必填，name 为机器名，alias_name 为展示名
 正文包含适用、步骤、判断点和完成标准；详细执行规范统一见
 [技能说明](../../skills/zj-doc-wiki/references/workflows.md)。
 
-步骤在第一个「## 步骤」章节的顶层列表中，以 tool/human/agent/verify 加冒号标注；
-至少一个工具步骤，纯人工办理流程通常应为 process 知识页。四类步骤分别表示工具调用、
+步骤在第一个「## 步骤」章节的非空顶层列表中，每项以 tool/human/agent/verify 加冒号标注，
+且标记后须有内容。至少一个工具步骤，纯人工办理流程通常应为 process 知识页。四类步骤分别表示工具调用、
 等待用户、助手判断写作、核验；加载返回分类步骤与资源，不自动运行脚本。
 脚本需写用途、参数、输入输出、失败行为；执行前核对风险，联网和授权不能隐含。
 
 ## 检索与产物
 
-list 含非法项与诊断，search 仅返回有效候选，load 返回全文、元数据、分类步骤和资源。
-项目路径相对工作区，内置 skill_path 相对技能安装目录。候选含 applies，用于判断是否适用。
+list 含非法项的 `error` 和修复提示 `hint`（若有）；search 仅返回有效候选，load 拒绝非法定义。
+用内置 `workflow-review` 评审旧定义：项目项按工作区相对 `main`、内置项按技能目录相对
+`skill_path` 定位主文件，不能用 load 读取无效定义。经确认修复后重新 list、load、search 核验。
+有效定义的 load 返回全文、元数据、分类步骤和资源；候选含 applies，用于判断是否适用。
 完整字段见[CLI](cli.md)。
 
 产物放 wiki/runs/workflows/<id>/<本次主题>/，可分 cache/output；不与定义混放，不覆盖上轮产物。

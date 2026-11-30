@@ -1,7 +1,7 @@
 """步骤契约：解析 WORKFLOW.md 的 `## 步骤` 与 `## 适用` 段。
 
 只做文本解析，不碰文件与账本：`parse_steps` 取第一个 `## 步骤` 段里的顶层列表项，
-`_contract` 按四类标记给出 warnings/errors/hint，`_applies` 原样取出 `## 适用` 段。
+`_contract` 按四类标记给出错误与修复提示，`_applies` 原样取出 `## 适用` 段。
 工作流目录的扫描、加载与条目组装在 workflows.py。
 """
 
@@ -10,18 +10,12 @@ from __future__ import annotations
 import re
 
 
-STEP_TYPES = ("tool", "human", "agent", "verify")
-# The typed-step contract ships in 0.5.0. Old files stay valid with a warning
-# until 0.6.0; flip this constant and drop the warning branch at that release.
-UNTYPED_ALLOWED = True
-
-
 STEP_HEADING = re.compile(r"^##\s+步骤\s*$")
 APPLIES_HEADING = re.compile(r"^##\s+适用\s*$")
 HEADING2 = re.compile(r"^##\s")
-LIST_ITEM = re.compile(r"^( {0,3})([-*+]|\d+[.)])\s+(.*)$")
+LIST_ITEM = re.compile(r"^( {0,3})([-*+]|\d+[.)])(?:[ \t]+(.*))?$")
 MARKER = re.compile(r"^(tool|human|agent|verify)\s*[:：]\s*(.*)$", re.IGNORECASE)
-FENCE = re.compile(r"^(```|~~~)")
+FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
 
 
 def _applies(text):
@@ -53,14 +47,32 @@ def parse_steps(text):
     """
     lines = text.splitlines()
     in_section = False
-    in_fence = False
+    fence = ''
+    in_comment = False
     items = []
     for index, line in enumerate(lines, 1):
-        if FENCE.match(line.strip()):
-            in_fence = not in_fence
+        if in_comment:
+            _, end, line = line.partition('-->')
+            if not end:
+                continue
+            in_comment = False
+        delimiter = FENCE.match(line.lstrip())
+        if fence:
+            if delimiter:
+                marker, rest = delimiter.groups()
+                if marker.startswith(fence) and not rest.strip():
+                    fence = ''
             continue
-        if in_fence:
-            continue
+        if delimiter:
+            fence, rest = delimiter.groups()
+            if fence[0] != '`' or '`' not in rest:
+                continue
+            fence = ''
+        if line.lstrip().startswith('<!--'):
+            _, end, line = line.partition('-->')
+            if not end:
+                in_comment = True
+                continue
         if not in_section:
             if STEP_HEADING.match(line):
                 in_section = True
@@ -69,7 +81,7 @@ def parse_steps(text):
             break
         found = LIST_ITEM.match(line)
         if found:
-            items.append((len(found.group(1)), index, found.group(3).strip()))
+            items.append((len(found.group(1)), index, (found.group(3) or '').strip()))
     if not in_section:
         return [], False
     if not items:
@@ -94,78 +106,19 @@ def parse_steps(text):
 
 
 def _contract(steps, has_section):
-    """Return `(warnings, errors, hint)` for the typed-step contract."""
-    warnings = []
-    errors = []
-    hint = ""
+    """Return the first contract error and its repair hint, if any."""
+    markers = "tool:, human:, agent: or verify:"
     if not has_section:
-        if UNTYPED_ALLOWED:
-            warnings.append(
-                _warning(
-                    "W_STEPS_MISSING",
-                    0,
-                    "",
-                    "missing ## 步骤 section; add one with typed steps (0.6.0 will require it)",
-                )
-            )
-        else:
-            errors.append("missing ## 步骤 section")
-            hint = "add a ## 步骤 section whose steps start with tool:/human:/agent:/verify:"
-        return warnings, errors, hint
+        return "missing ## 步骤 section", f"add a ## 步骤 section with steps prefixed by {markers}"
     if not steps:
-        if UNTYPED_ALLOWED:
-            warnings.append(
-                _warning(
-                    "W_STEPS_EMPTY",
-                    0,
-                    "",
-                    "## 步骤 has no list items; add typed steps (0.6.0 will require it)",
-                )
-            )
-        else:
-            errors.append("## 步骤 has no list items")
-            hint = "add list items under ## 步骤 and start each with tool:/human:/agent:/verify:"
-        return warnings, errors, hint
-    typed = [step for step in steps if step["type"]]
-    if not typed:
-        if UNTYPED_ALLOWED:
-            warnings.append(
-                _warning(
-                    "W_STEPS_UNTYPED",
-                    steps[0]["line"],
-                    steps[0]["text"],
-                    "no step is typed; prefix each step with tool:, human:, agent: or verify: "
-                    "(0.6.0 will require it)",
-                )
-            )
-        else:
-            errors.append("no step is typed")
-            hint = "prefix each step with tool:, human:, agent: or verify:"
-        return warnings, errors, hint
+        return "## 步骤 has no list items", f"add list items and prefix each with {markers}"
     for step in steps:
+        where = f"步骤 section (body line {step['line']})"
         if step["type"] is None:
-            warnings.append(
-                _warning(
-                    "W_STEP_UNTYPED",
-                    step["line"],
-                    step["text"],
-                    "step is not typed; prefix it with tool:, human:, agent: or verify:",
-                )
-            )
-        elif not step["text"]:
-            warnings.append(
-                _warning(
-                    "W_STEP_EMPTY",
-                    step["line"],
-                    "",
-                    f"{step['type']}: step has no content",
-                )
-            )
-    if not any(step["type"] == "tool" for step in typed):
-        errors.append("no tool: step; a pure manual procedure belongs on a process page")
-        hint = "write the procedure as a process page, or add the tool steps it calls"
-    return warnings, errors, hint
-
-
-def _warning(code, line, text, message):
-    return {"code": code, "line": line, "text": text, "message": message}
+            return f"{where}: step is not typed", f"prefix each step with {markers}"
+        if not step["text"]:
+            return f"{where}: {step['type']}: step has no content", "add the action after the marker"
+    if not any(step["type"] == "tool" for step in steps):
+        return ("no tool: step; a pure manual procedure belongs on a process page",
+                "write the procedure as a process page, or add the tool steps it calls")
+    return "", ""

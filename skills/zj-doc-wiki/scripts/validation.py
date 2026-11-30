@@ -26,9 +26,12 @@ def valid_sources(value):
                     and isinstance(s.get('raw_digest'), str) and s['raw_digest'] for s in value))
 
 
-def check_files(root: Path) -> dict:
-    manifest = load_manifest(root)
-    records, errors = read_pages(root)
+def check_files(root: Path, *, manifest: dict | None = None,
+                page_data: tuple[list[dict], list[dict]] | None = None) -> dict:
+    if manifest is None:
+        manifest = load_manifest(root)
+    records, diagnostics = read_pages(root) if page_data is None else page_data
+    errors = list(diagnostics)
     warnings = []
     for key, record in manifest['sources'].items():
         if record['raw_digest'] and not raw_is_current(root, record):

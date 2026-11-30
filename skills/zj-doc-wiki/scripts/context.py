@@ -16,9 +16,11 @@ def source_references(meta: dict):
 
 def build_context(root: Path) -> dict:
     root = root.resolve()
-    records = load_manifest(root)['sources']
-    status = compute_coverage(root)
-    pages, diagnostics = read_pages(root)
+    manifest = load_manifest(root)
+    records = manifest['sources']
+    page_data = read_pages(root)
+    pages, diagnostics = page_data
+    status = compute_coverage(root, manifest=manifest, page_data=page_data)
     anomalies = {item['key']: item['message'] for item in status['anomalies']}
     targets = set(status['pending_sources']) | anomalies.keys()
     catalog, references = [], {}

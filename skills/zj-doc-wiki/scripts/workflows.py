@@ -7,18 +7,10 @@ from pathlib import Path
 
 from errors import WikiError
 from frontmatter import split_frontmatter
-from workflow_steps import (
-    UNTYPED_ALLOWED,
-    _applies,
-    _contract,
-    parse_steps,
-)
+from workflow_steps import _applies, _contract, parse_steps
 
 WORKFLOW_DIR = "workflows"
 WORKFLOW_FILE = "WORKFLOW.md"
-# Callers that reserve the workflow directory (ingest skip, publish.dir) read
-# this instead of hardcoding the name.
-WORKFLOW_DIRS = (WORKFLOW_DIR,)
 MAX_WORKFLOW_CHARS = 200_000
 BUILTIN_DIR = "workflows"
 
@@ -236,14 +228,13 @@ def _entry(root, directory, source="project", origin="project"):
             "verify_steps": _steps_of(steps, "verify"),
         }
     )
-    warnings, errors, hint = _contract(steps, has_section)
-    record["warnings"] = warnings
+    error, hint = _contract(steps, has_section)
     if not description:
         record["error"] = "frontmatter description is required"
     elif not body:
         record["error"] = f"{main.name} body is empty"
-    elif errors:
-        record["error"] = errors[0]
+    elif error:
+        record["error"] = error
         record["hint"] = hint
     else:
         record["valid"] = True
@@ -277,6 +268,7 @@ def _public(entry):
         **_location(entry),
         "valid": entry["valid"],
         "error": entry["error"],
+        **({"hint": entry["hint"]} if entry["hint"] else {}),
         "resources": entry["resources"],
         "tools": len(entry["tools"]),
         "human_steps": len(entry["human_steps"]),

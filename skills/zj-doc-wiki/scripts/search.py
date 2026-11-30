@@ -28,8 +28,9 @@ def query_files(root: Path, terms: list[str], *, page_id: str | None = None, lim
     terms = [term.lower() for term in terms if term.strip()]
     limit = max(1, limit)
     manifest = load_manifest(root)
-    records, _ = read_pages(root)
-    checks = check_files(root)
+    page_data = read_pages(root)
+    records, _ = page_data
+    checks = check_files(root, manifest=manifest, page_data=page_data)
     diagnostics = checks['errors'] + checks['warnings']
     pages, raws = [], []
     for record in records:

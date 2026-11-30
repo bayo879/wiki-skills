@@ -20,10 +20,14 @@ def record_skip(root: Path, key: str, raw_digest: str, reason: str) -> dict:
     return fact
 
 
-def compute_coverage(root: Path) -> dict:
-    manifest = load_manifest(root)
-    checks = check_files(root)
-    pages, _ = read_pages(root)
+def compute_coverage(root: Path, *, manifest: dict | None = None,
+                     page_data: tuple[list[dict], list[dict]] | None = None) -> dict:
+    if manifest is None:
+        manifest = load_manifest(root)
+    if page_data is None:
+        page_data = read_pages(root)
+    checks = check_files(root, manifest=manifest, page_data=page_data)
+    pages, _ = page_data
     invalid = {item['path'] for item in checks['errors']}
     covered, skipped, stale, anomalies = set(), [], [], []
     current = {}

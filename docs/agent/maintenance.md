@@ -26,7 +26,7 @@
 python3 -B tests/selftest.py --json
 ```
 
-统一入口分别运行 tests/test_file_*.py 与技能自带提取、依赖测试。新增行为先补失败用例再改实现。
+统一入口运行 `tests/test_file_*.py`，不再调用已删除的技能目录测试。新增行为先补失败用例再改实现。
 所有写状态验证必须在 tempfile 临时工作区；不要在本仓库根执行 ingest、skip 或任何旧版写入命令。
 测试代码进 tests/；一次性探针与语料放临时目录。依赖安装在测试中 mock，不误报为真实联网验证。
 

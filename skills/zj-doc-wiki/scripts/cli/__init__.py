@@ -100,5 +100,5 @@ def main(argv=None):
         code = 1
     except KeyboardInterrupt:
         return 130
-    print(json.dumps(envelope if machine else envelope, ensure_ascii=False, indent=None if machine else 2))
+    print(json.dumps(envelope, ensure_ascii=False, indent=None if machine else 2))
     return code

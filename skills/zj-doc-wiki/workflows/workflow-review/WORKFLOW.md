@@ -30,13 +30,16 @@ tags:
 ## 步骤
 
 1. tool: **取结构数据**：`python3 <skill>/scripts/wiki.py workflow list --json`，按 id 找到对象，
-   记下 `valid`、`error`、`hint`、`warnings`、`resources`、`tools`/`human_steps`/`agent_steps`/
-   `verify_steps` 与 `path`（内置项是 `skill_path`）。`valid: false` 时先按 `error` 与 `hint` 给结构修复项，再用
-   `workflow load` 尽力取正文，能判的条目继续判。
-2. tool: **取正文与分类型步骤**：`python3 <skill>/scripts/wiki.py workflow load "<id>" --json`，
-   用返回的 `content`、`meta`、`steps`、`resources`；内置流程的细节都在正文里，项目流程按
-   `resources[].path` 读引用文件。不自己按目录名拼文件路径。
-3. tool: **验证检索命中**：换 2–3 个用户真会说出、但工作流名字里没有的需求词，
+   记下 `valid`、`error`、`hint`、`resources`、`tools`/`human_steps`/`agent_steps`/`verify_steps`
+   与主文件位置：项目项是工作区相对 `main`，内置项是技能目录相对 `skill_path`。
+2. tool: **取正文**：`valid: true` 时用 `python3 <skill>/scripts/wiki.py workflow load "<id>" --json`，
+   读取 `content`、`meta`、`resources` 和分类步骤 `tools`/`human_steps`/`agent_steps`/`verify_steps`。
+   `valid: false` 时不调用 load，按 `error`、`hint` 给出结构修复项。直读原文前先确认目标解析后
+   仍位于对应工作区或技能目录内，且是普通文件；按 UTF-8 最多读 200001 字符用于判定上限，
+   超过 200000 字符、目标不是普通文件或无法安全读取时，只保留定位与诊断，正文标未覆盖。
+   不执行被评审定义的步骤。
+   项目流程按 `resources[].path` 读所需引用文件，不按目录名猜主文件路径。
+3. tool: **验证检索命中**：仅对 `valid: true` 的定义执行。换 2–3 个用户真会说出、但工作流名字里没有的需求词，
    `python3 <skill>/scripts/wiki.py workflow search "<需求词>" --json`，核对对象是否出现、
    `applies` 是否有内容、`score` 是否足以进入前 5。`applies` 为空时按「评审维度」第 1 条定位。
 4. agent: **逐条判定**：按下面「评审维度」的七条逐条给“过 / 不足 / 不适用”，每条不足写证据：
@@ -72,12 +75,8 @@ tags:
 ### 引擎已经判的（不用重复审）
 
 - `WORKFLOW.md` 存在、`description` 非空、正文非空、正文不超过 200000 字符。
-- 有 `## 步骤`，每一步带 `tool:`/`human:`/`agent:`/`verify:` 类型，至少一步 `tool:`
-  （纯人工流程会被判无效，并提示改写成 `process` 页）。
-- 缺步骤节、步骤节为空、整份没有类型、单步没类型、类型后没内容，0.5.0 只给 `warning`
-  （`W_STEPS_MISSING`、`W_STEPS_EMPTY`、`W_STEPS_UNTYPED`、`W_STEP_UNTYPED`、
-  `W_STEP_EMPTY`），0.6.0 起判为不合法。
-- 字段与命令面的完整定义在 `docs/readme/workflows.md`，这里不复制。
+- 有非空的 `## 步骤` 列表，每一步带 `tool:`/`human:`/`agent:`/`verify:` 类型且有内容，
+  至少一步 `tool:`。缺任一条件即判无效；纯人工流程应改写成 `process` 页。
 
 ### 1 命中靠得住
 
@@ -85,6 +84,7 @@ tags:
   `## 适用` 标题精确；检索候选里的 `applies` 非空。
 - 查法：`workflow search "<需求词>" --json`，看对象是否出现、`applies` 是否为空；
   读文件确认标题是 `## 适用` 而不是“适用与边界”“适用范围”一类变体。
+  `valid: false` 时，排名与 `applies` 标为“结构修复后复验”，不把预期未命中计为缺陷；能读到原文时只静态核对适用段。
 - 失败样例：标题写成 `## 适用与边界` 时引擎取不到文本，`applies` 为空，候选页只剩
   `description`，用户看不到什么时候该启动。
 
@@ -92,8 +92,7 @@ tags:
 
 - 判据：每个 `tool:` 步写完整命令（`python3 <skill>/scripts/wiki.py … --json`），参数可替换，
   一步一个动作。
-- 查法：读 `steps[].text`，抽查命令能否在工作区根目录直接执行；同一个列表项里数一下有几件
-  独立的事。
+- 查法：读 `tools[].text` 或原文，静态核对命令、参数和执行目录，不运行被评审的步骤；同一个列表项里数一下有几件独立的事。
 - 失败样例：写“检索知识库并整理材料”，执行者不知道跑哪条命令；一个列表项塞进 8 条规则，
   执行时必漏。
 

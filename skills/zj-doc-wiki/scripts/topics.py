@@ -7,8 +7,6 @@ from pathlib import Path
 
 from frontmatter import split_frontmatter
 
-TOPIC_DIR = "topics"
-TOPIC_SUFFIX = ".md"
 MAX_TOPIC_CHARS = 200_000
 REF_SECTION = "## 依据"
 # (依据里的前缀词, 结果键, 告警/JSON 用的 kind)
@@ -91,10 +89,6 @@ def _append_ref(target, key, token):
         value = value[2:] if value.startswith("./") else value
     if value and value not in target:
         target.append(value)
-
-
-def topic_root(root):
-    return Path(root) / 'wiki' / TOPIC_DIR
 
 
 def scan(root):

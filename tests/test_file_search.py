@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills/zj-doc-wiki
 import search
 import workflows
 from catalog import ingest_sources
+from errors import WikiError
 from test_file_pages import write_page
 
 FLOW = '---\nname: 查询批准\ndescription: 批准查询\n---\n## 适用\n批准\n## 步骤\n- tool: query 批准\n- human: 确认\n- agent: 整理\n- verify: 检查\n'
@@ -83,6 +84,45 @@ class SearchTests(unittest.TestCase):
         flow = workflows.load(self.root, 'approval')
         for field in ['tools', 'human_steps', 'agent_steps', 'verify_steps']:
             self.assertEqual(len(flow[field]), 1)
+
+    def test_invalid_steps_are_discoverable_for_repair_but_not_usable(self):
+        workflow_id = 'topic-exploration'
+        self.flow(f'wiki/workflows/{workflow_id}')
+        main = f'wiki/workflows/{workflow_id}/WORKFLOW.md'
+        path = self.root / main
+        header = FLOW.split('## 步骤')[0]
+        for section, diagnostic in (
+            ('', 'missing'),
+            ('## 步骤\n这里没有列表', 'no list items'),
+            ('## 步骤\n- 查询批准', 'not typed'),
+            ('## 步骤\n- tool: query 批准\n- 整理', 'not typed'),
+            ('## 步骤\n- tool:', 'no content'),
+            ('## 步骤\n- human: 确认', 'no tool:'),
+            ('## 步骤\n- tool: query 批准\n-', 'not typed'),
+            ('## 步骤\n1. tool: query 批准\n2.', 'not typed'),
+            ('~~~~md\n```\n## 步骤\n- tool: query 批准\n~~~~', 'missing'),
+            ('~~~~md\n~~~\n## 步骤\n- tool: query 批准\n~~~~', 'missing'),
+            ('<!--\n## 步骤\n- tool: query 批准\n-->', 'missing'),
+        ):
+            with self.subTest(section=section):
+                path.write_text(header + section, encoding='utf-8')
+                entries = [x for x in workflows.inventory(self.root)['workflows'] if x['id'] == workflow_id]
+                self.assertEqual(len(entries), 1)
+                entry = entries[0]
+                self.assertFalse(entry['valid'])
+                self.assertIn(diagnostic, entry['error'])
+                self.assertTrue(entry['hint'])
+                self.assertEqual(entry['main'], main)
+                self.assertEqual((self.root / entry['main']).read_text(encoding='utf-8'), header + section)
+                self.assertNotIn(workflow_id, [x['id'] for x in workflows.match(self.root, ['批准', '探索'], 20)])
+                with self.assertRaises(WikiError) as failure:
+                    workflows.load(self.root, workflow_id)
+                self.assertEqual(failure.exception.code, 'E_WORKFLOW_INVALID')
+
+        path.write_text(header + '## 步骤\n- tool: query 批准\n<!--\n- old prose\n## 旧标题\n-->\n- verify: 确认\n', encoding='utf-8')
+        self.assertEqual(len(workflows.load(self.root, workflow_id)['verify_steps']), 1)
+        self.assertIn(workflow_id, [x['id'] for x in workflows.match(self.root, ['批准'], 20)])
+        self.assertEqual(workflows.load(self.root, workflow_id)['tools'][0]['text'], 'query 批准')
 
     def test_queries_are_read_only(self):
         write_page(self.root)

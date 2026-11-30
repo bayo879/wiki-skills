@@ -57,7 +57,3 @@ def unquote_scalar(value):
         except json.JSONDecodeError:
             return value[1:-1]
     return value
-
-
-def yaml_scalar(value):
-    return json.dumps(str(value), ensure_ascii=False)
