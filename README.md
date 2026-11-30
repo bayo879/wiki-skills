@@ -5,7 +5,7 @@
 现代 Office 使用标准库解析；PDF 和旧格式按需检测、安装解析依赖。
 
 **Markdown 文件就是知识库本体。** Python 负责扫描、解析、指纹、检索和只读检查；agent 读原文、
-检索已有页后直接编辑知识页。不使用 SQLite、任务队列、提交载荷或观看区发布。
+匹配已有主题后直接编辑知识页。不使用 SQLite、任务队列、提交载荷或观看区发布。
 
 ## 使用
 
@@ -16,14 +16,14 @@
 
 ```bash
 python3 <skill>/scripts/wiki.py ingest --json
+python3 <skill>/scripts/wiki.py context
 python3 <skill>/scripts/wiki.py status --json
 python3 <skill>/scripts/wiki.py query "关键词" --json
 python3 <skill>/scripts/wiki.py check --json
 python3 <skill>/scripts/wiki.py workflow list --json
 ```
 
-`ingest` 只生成原文，不等于知识整理完成。agent 根据 `status.pending_sources` 与 `stale_pages`，
-读 raw 和已有页，按[整理标准](skills/zj-doc-wiki/references/curation.md)新建或合并 Markdown。
+`ingest` 只提取原文；只读 `context` 提供待整理来源、页面目录和已知引用。agent 按[整理标准](skills/zj-doc-wiki/references/curation.md)阅读、合并与复核，新来源与更新来源共用流程。
 无新增事实的来源可记录当前摘要和理由的 `skip`。最后运行 `check` 与 `status`：只有检查通过、
 无来源异常且 `complete=true`，才可报告本轮已知资料处理完成；这不是全文语义覆盖证明。
 

@@ -32,6 +32,20 @@ python3 <skill>/scripts/wiki.py ingest --dry-run --json
 - 来源 key 是工作区相对路径；raw 路径由 key 的 SHA256 稳定生成，内容变更不改名。
 - 来源缺失/失败保留旧 raw 与页面；截断独立报告，不能声明全文完整。
 
+## context
+
+```bash
+python3 <skill>/scripts/wiki.py context
+```
+
+摄入后用一次只读调用准备整理导航，不返回原文或页面正文，也不写入状态。`data` 包含：
+
+- `status`：与 `status` 命令的 `data` 相同。`ok=true` 只说明导航准备成功，不代表 `status.complete=true` 或语义完整。
+- `sources`：按 key 排序，包含待整理来源、异常来源以及被页面引用的未知、非 ready 或指纹不匹配的来源。未变的共同来源不会仅因同页过期被额外加入；但如果该页是它唯一的覆盖且没有有效 skip，`status` 会将它列为待整理，`context` 也会保留。每项为 `key`、`raw`、`raw_digest`、`status`、`error`、`referenced_pages`。异常时 raw 路径和指纹可能指向旧资产或不可读文件；未登记来源的 `raw`、`raw_digest`、`status` 为 null。
+- `referenced_pages` 是各来源条目的字段，按来源 key 匹配（不要求指纹相同），以 `{id, path}` 列出已知引用页。它是必须核对的范围，不是影响范围上限；当前 skip 不隐藏过期引用。
+- `pages`：按路径排序的可读页面目录，每项为 `id`、`title`、`summary`、`boundaries`、`path`；缺字段为 null，重复 id 仍按路径分别列出。
+- `diagnostics`：页面读取错误；元数据和证据等问题见 `status.checks`。
+
 ## query
 
 ```bash
@@ -83,7 +97,7 @@ load 给出正文、分类步骤和资源清单，执行前核对适用范围并
 `config.ingest.auto_install_dependencies` 默认 true。提取正文仍有 4,000,000 字符上限。
 配置先备份再修改，保持清单中已有来源与 skip，不把清单当页面存储。
 
-普通 query/status/check/workflow/version 均只读，空工作区也不创建 `.wiki/`。
+普通 query/status/context/check/workflow/version 均只读，空工作区也不创建 `.wiki/`。
 ingest 与 skip 写清单，单写者协作；不提供锁、队列、租约、修订数据库或自动 Git。
 旧库检测到 `.wiki/wiki.db` 会拒绝，不做迁移；不要以删除数据库作为未经确认的恢复步骤。
 错误恢复见[技能恢复手册](../../skills/zj-doc-wiki/references/recovery.md)。

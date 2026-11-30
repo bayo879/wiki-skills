@@ -42,7 +42,8 @@ def compute_coverage(root: Path) -> dict:
                     or source['raw_digest'] != record['raw_digest']):
                 is_stale = True
         if is_stale:
-            stale.append(page['meta'].get('id') or page['path'])
+            identity = page['meta'].get('id')
+            stale.append(identity if isinstance(identity, str) and identity.strip() else page['path'])
         elif page['path'] not in invalid:
             covered.update(source['key'] for source in sources)
     for key, fact in manifest['dispositions'].items():

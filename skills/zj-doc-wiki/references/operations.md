@@ -7,6 +7,7 @@
 
 ```bash
 python3 <skill>/scripts/wiki.py ingest --json
+python3 <skill>/scripts/wiki.py context
 python3 <skill>/scripts/wiki.py status --json
 python3 <skill>/scripts/wiki.py check --json
 python3 <skill>/scripts/wiki.py query "关键词" --json
@@ -14,7 +15,7 @@ python3 <skill>/scripts/wiki.py skip "资料.txt" --raw-digest "<当前摘要>" 
 python3 <skill>/scripts/wiki.py workflow list --json
 ```
 
-`--root` 只能指向当前工作区或其子目录。普通查询、状态和检查只读。
+`--root` 只能指向当前工作区或其子目录。`context`、查询、状态和检查只读。
 
 ## 按需求执行
 

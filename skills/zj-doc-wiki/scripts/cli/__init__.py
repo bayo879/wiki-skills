@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from catalog import ingest_sources
+from context import build_context
 from coverage import compute_coverage, record_skip
 from errors import WikiError
 from search import query_files
@@ -26,7 +27,7 @@ def build_parser():
     common.add_argument('--json', action='store_true')
     parser = Parser(prog='wiki.py', description='File-first document wiki')
     sub = parser.add_subparsers(dest='command', required=True)
-    for command in ['status', 'check', 'version']:
+    for command in ['status', 'context', 'check', 'version']:
         sub.add_parser(command, parents=[common])
     ingest = sub.add_parser('ingest', parents=[common])
     ingest.add_argument('--only', action='append')
@@ -60,6 +61,8 @@ def dispatch(args, root):
         return data, not any(data[k] for k in ['failed', 'unsupported', 'oversize', 'truncated', 'vanished'])
     if command == 'status':
         return compute_coverage(root), True
+    if command == 'context':
+        return build_context(root), True
     if command == 'check':
         data = check_files(root)
         return data, not data['errors']

@@ -19,7 +19,7 @@ class CLITests(unittest.TestCase):
         return subprocess.run([sys.executable, '-B', str(ENTRY), *args], cwd=self.root, capture_output=True, text=True)
 
     def test_empty_status_and_query_do_not_initialize(self):
-        for args in [('status',), ('query', '批准'), ('workflow', 'list'), ('version',)]:
+        for args in [('status',), ('context',), ('query', '批准'), ('workflow', 'list'), ('version',)]:
             result = self.run_cli(*args, '--json')
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
             self.assertTrue(json.loads(result.stdout)['ok'])
@@ -63,6 +63,49 @@ class CLITests(unittest.TestCase):
         page.write_text(page.read_text().replace(old_digest, record['raw_digest']))
         self.assertTrue(json.loads(self.run_cli('status', '--json').stdout)['data']['complete'])
 
+    def test_context_envelope_and_incremental_cycle(self):
+        source = self.root / '资料.txt'
+        source.write_text('批准流程：由负责人确认。')
+        self.assertEqual(self.run_cli('ingest').returncode, 0)
+        manifest = self.root / '.wiki/manifest.json'
+        old = json.loads(manifest.read_text())['sources']['资料.txt']
+        page = self.root / 'wiki/pages/concept.md'
+        page.parent.mkdir(parents=True)
+        template = (ENTRY.parents[1] / 'templates/concept.md').read_text()
+        page.write_text(template.replace('SOURCE_KEY', '资料.txt').replace('RAW_DIGEST', old['raw_digest'])
+                        .replace('RAW_FILENAME', Path(old['raw']).name))
+        source.write_text('批准流程：由负责人确认。新增规定。')
+        self.assertEqual(self.run_cli('ingest').returncode, 0)
+        current = json.loads(manifest.read_text())['sources']['资料.txt']
+        result = self.run_cli('context', '--json', '--root', '.')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        envelope = json.loads(result.stdout)
+        self.assertEqual((envelope['command'], envelope['ok'], envelope['error']), ('context', True, None))
+        data = envelope['data']
+        self.assertFalse(data['status']['complete'])
+        [target] = data['sources']
+        self.assertEqual((target['key'], target['raw_digest']), ('资料.txt', current['raw_digest']))
+        self.assertNotEqual(target['raw_digest'], old['raw_digest'])
+        self.assertEqual(target['referenced_pages'], [{'id': data['pages'][0]['id'], 'path': 'wiki/pages/concept.md'}])
+        self.assertEqual(set(data['pages'][0]['boundaries']), {'covered', 'not_covered'})
+
+    def test_context_anomalies_are_data_not_completion(self):
+        source = self.root / 'gone.txt'
+        source.write_text('待消失的来源')
+        self.assertEqual(self.run_cli('ingest').returncode, 0)
+        source.unlink()
+        self.assertEqual(self.run_cli('ingest').returncode, 1)
+        result = self.run_cli('context')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        envelope = json.loads(result.stdout)
+        self.assertTrue(envelope['ok'])
+        self.assertFalse(envelope['data']['status']['complete'])
+        self.assertEqual(envelope['data']['status']['anomalies'][0]['key'], 'gone.txt')
+        self.assertEqual(envelope['data']['sources'][0]['status'], 'missing')
+        result = self.run_cli('context', '--unknown')
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(json.loads(result.stdout)['error']['code'], 'E_USAGE')
+
     def test_old_commands_and_flags_are_rejected(self):
         for args in [('next',), ('init',), ('sync',), ('submit', 'x'), ('query', '--task', 'x')]:
             result = self.run_cli(*args, '--json')
@@ -70,9 +113,10 @@ class CLITests(unittest.TestCase):
             self.assertFalse(json.loads(result.stdout)['ok'])
 
     def test_root_escape_is_rejected(self):
-        result = self.run_cli('status', '--root', '..', '--json')
-        self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
-        self.assertEqual(json.loads(result.stdout)['error']['code'], 'E_PATH')
+        for command in ('status', 'context'):
+            result = self.run_cli(command, '--root', '..', '--json')
+            self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+            self.assertEqual(json.loads(result.stdout)['error']['code'], 'E_PATH')
 
     def test_content_errors_exit_one_and_arguments_two(self):
         path = self.root / 'wiki/pages/bad.md'
