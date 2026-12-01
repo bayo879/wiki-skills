@@ -1,7 +1,6 @@
 ---
 name: zj-llm-wiki
-metadata:
-  name_cn: 浙江-知识库wiki
+name_cn: 浙江-知识库wiki
 description: "用于把工作区内的 PPT、PDF、Word、Excel 和文本资料整理成知识库，以及更新资料、带出处问答、执行已有工作流的场景；也响应 wiki: 或 workflow: 前缀。"
 ---
 
