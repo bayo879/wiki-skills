@@ -139,8 +139,9 @@ Markdown 软件里也有效果。
 - **一份正文一条 route 任务。** 任务 `subject` 是 raw id，`work.sources` 带该 raw 的全部挂载
   路径；一条 decision 覆盖整个 raw，页面 `sources` 收录全部路径；skip 只把仍 `pending` 的
   路径置 `skipped`。已打开任务持有同一 raw 时，新路径直接挂进该任务，不再排第二条。
-- **`ingest` 末尾清理孤儿页。** 被引来源全部缺失、且没有出入链的页面连同观看区文件一起
-  删除；有链的只由 `computed_status` 标 `stale`，等链断了再清。
+- **`ingest` 末尾退休孤儿页。** 被引来源全部缺失、且没有出入链的页面从在册页里退休：写一条
+  `origin='delete'` 的墓碑修订、删掉观看区副本，但修订历史全留（`page restore --rev N`
+  能取回旧版，修订号接着墓碑往后走）；有链的只由 `computed_status` 标 `stale`，等链断了再清。
 - **删除 `read`。** 原文已在观看区，agent 直接打开 `work.json` 的 `sources[].raw`；页面正文用
   `query --page`；话题与场景结果只给 `path`。日常命令面去掉 `read`。
 - 同步 `docs/readme/cli.md`、`topics.md`、`design-principles.md`、`recovery.md`、
@@ -181,3 +182,45 @@ Markdown 软件里也有效果。
 都不阻断检索。建页时 2–5 出链的规则不变；页边方向呈现（「延伸 / 被引用」两段）作为独立改动
 跟进，不在本次范围。旧库补链的诉求随之收口：不再逐页 `page link` 追页边覆盖率，
 `docs/issues/2026-11-18-P2-page-relations-backfill.md` 按此关闭。
+
+## 2026-11-27：页面粒度以可聚合主题为准
+
+用户指出：`部门会议` 是有意义的页面，可以容纳一批会议；`2026-11-27 部门会议` 只能装这一次
+会议，页面量会膨胀，页与页之间联系稀薄。定案：
+
+- **页面是聚合器，不是一次记录。** 建页前先过可聚合性：标题能不能容纳同类第二份来源；
+  只能装一份材料/一次事件的，不建页，并进主题页的一节或 `skip`。
+- **标题是主题名，不是来源标题。** 默认不带日期、文号、期号、会议届次；这些放 summary
+  与正文。稳定的地区/主体/范围限定可以留；多版本并进同一页，不按年份另建页。
+- **活动/行动页只给有稳定专名、会按届次/阶段反复出现的主题。** 单次会议、单份通知、
+  单期通报不单独成页；这与 2026-11-18「不引入 event 类型、事件落点是主题页的一节」
+  一致，不新增类型。
+- `entity` 仍只收组织/系统/人物；会议、活动、通知归 `concept` 或主题页的一节。
+- **来源提及即可作为建页依据，不要求来源给出完整定义。** 来源明确提到的组织、系统、概念
+  或术语，即使只出现一次、没有展开，也允许建页；页面只写来源说到的内容，没展开的定义、
+  背景不补，缺口写进 `boundaries.not_covered` 或待补。是否建页仍看它会不会被单独搜、
+  会不会有第二份来源；没有来源提及的词不建空页。
+- 同步 `curation.md` 的边界、标题、示例与自查，`SKILL.md` 的填写约束，`tasks.py` 的
+  route brief，避免只写在开发文档里、执行层读不到。
+
+## 2026-11-27：route 与 page 合并为 ingest 批任务
+
+用户选择 B：摄入慢的主因不是引擎扫描，而是 agent 每份来源都要走 `next` → 读原文 →
+`query` → 提交 route → `next` → 写页 → 提交 page，约 6 次工具调用、5 轮模型；100 份来源
+就是几百轮。原来每个任务还带全量 `page_index`，页面越多，单次任务包越大。
+
+- **默认一条 ingest 批任务。** `ingest` 按 raw 分组，每批最多 10 份 / 20,000 字符，入队
+  `kind='ingest'`；任务只带 `sources`、`page_count`、`queries`、`tree`，不带 `page_index`。
+- **任务描述代替步骤清单。** `brief` 用 `description` + `rules` 说明“读来源、决定新建/合并/
+  跳过、直接写页”；agent 在任务目录 `pages/<id>.md` 写页面，`skips.json` 写跳过，不写
+  `payload.json`，也没有 `template`。
+- **一次提交全量校验。** `submit <id>` 读全部页面与 skips，校验来源全覆盖、证据逐字命中、
+  类型章节、链接、边界，全部通过后统一写账本；失败保留租约，agent 原地改 `pages/` 后重交，
+  不用重新 `next`。
+- **不变量不变。** 单写者与租约、来源证据、页面类型与章节、链接只增不删、观看区发布都保留；
+  页面 `sources` 只收该页 evidence 引用到的来源，不把整批来源挂到每页。
+- **旧流程只作兼容。** route/page 两步任务保留在 `--legacy` 路径，供旧队列排空和旧测试使用；
+  默认生产流程不再走它，文档不把两条流程并列成日常选项。旧 open 任务是否批量过期仍待定。
+- 同步 `SKILL.md`、`docs/readme/cli.md`、`docs/readme/cli/tasks.md`、`docs/readme/workflows.md`、
+  `docs/readme/design-principles.md`、`README.md`、`docs/readme/recovery.md`、
+  `docs/readme/topics.md`；`tests/selftest.py` 404 项，新增 `tests/checks_batch.py`。

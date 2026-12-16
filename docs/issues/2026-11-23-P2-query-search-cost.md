@@ -24,24 +24,24 @@ Python 3.15 / SQLite 3.54.1 / macOS）：
 
 证据（改前源码）：
 
-- `skills/llm-wiki/scripts/cli/query.py:65-73`：`query --task` 对每个词各调一次
+- `skills/zj-llm-wiki/scripts/cli/query.py:65-73`：`query --task` 对每个词各调一次
   `search.search_pages(wiki, [word], limit)`，每次都重新 `all_pages()`；最多 5 个词就是 5 次全量扫描。
-- `skills/llm-wiki/scripts/pages.py:251-259`：`all_pages()` 取全部最新版页面；
+- `skills/zj-llm-wiki/scripts/pages.py:251-259`：`all_pages()` 取全部最新版页面；
   `_page_row_to_record`（`pages.py:232-249`）逐页调 `links_for`（2 条 SQL，`pages.py:459-470`）
   与 `computed_status`（每个来源 1 条 SQL，`pages.py:310-319`）。2000 页实测约 6010 次
   `execute`，`all_pages()` 86 ms，其中纯取行 23 ms。
-- `skills/llm-wiki/scripts/search.py:14-42`：对每页拼 `title`/`summary`/`body`，对每个词做
+- `skills/zj-llm-wiki/scripts/search.py:14-42`：对每页拼 `title`/`summary`/`body`，对每个词做
   `lower()` 与 `str.count`；`snippet()`（`search.py:49-58`）对每个命中页做整段
   `re.sub(r"\s+", " ", body)`，不只为返回的 5–8 条。2000 页单次 `search_pages` 170 ms，
   其中 `all_pages` 86 ms、snippet 43 ms（667 个命中）。
-- `skills/llm-wiki/scripts/cli/query.py:270-278`：每次查询都完整扫描并解析全部话题与工作流；
+- `skills/zj-llm-wiki/scripts/cli/query.py:270-278`：每次查询都完整扫描并解析全部话题与工作流；
   `resolve_topic_refs` 与 `workflows.match` 各扫一次工作流。100 话题 / 5 工作流时约 14 ms，
   随文件数线性增长。
 - 普通 `query` 每次进程启动导入约 56–60 ms（`python3 wiki.py version` 实测），grep 约 5 ms。
 
 ## 影响
 
-- `query --task` 是 route 任务提交前的必做步骤（`skills/llm-wiki/SKILL.md:142`），每个页面任务
+- `query --task` 是 route 任务提交前的必做步骤（`skills/zj-llm-wiki/SKILL.md:142`），每个页面任务
   要付 5 次全量扫描；页面到万级时任务查询进入秒级，agent 会倾向跳过检索直接用 grep。
 - snippet 对每个命中页做整段正则，公共词命中多时单次查询的工作量随正文总量放大，
   不是随返回条数增长。
@@ -49,12 +49,12 @@ Python 3.15 / SQLite 3.54.1 / macOS）：
 
 ## 相关文件
 
-- `skills/llm-wiki/scripts/search.py`（改前 14-58 行）
-- `skills/llm-wiki/scripts/pages.py:232-259`、`pages.py:310-319`、`pages.py:459-470`
-- `skills/llm-wiki/scripts/cli/query.py:65-74`、`query.py:264-291`（改前）
-- `skills/llm-wiki/scripts/topics.py:112-175`
-- `skills/llm-wiki/scripts/workflows.py:103-134`、`workflows.py:210-249`
-- `skills/llm-wiki/SKILL.md:142`
+- `skills/zj-llm-wiki/scripts/search.py`（改前 14-58 行）
+- `skills/zj-llm-wiki/scripts/pages.py:232-259`、`pages.py:310-319`、`pages.py:459-470`
+- `skills/zj-llm-wiki/scripts/cli/query.py:65-74`、`query.py:264-291`（改前）
+- `skills/zj-llm-wiki/scripts/topics.py:112-175`
+- `skills/zj-llm-wiki/scripts/workflows.py:103-134`、`workflows.py:210-249`
+- `skills/zj-llm-wiki/SKILL.md:142`
 - `docs/readme/cli/content.md`（query 小节）
 
 ## 候选方案
@@ -96,6 +96,20 @@ Python 3.15 / SQLite 3.54.1 / macOS）：
 
 `tests/selftest.py` 368/368 通过；50 页真实库 `query 会议` 90→70 ms。用户报告 5–6 秒的库
 尚未复测，若仍慢则继续按候选方案 2/3 处理。
+
+## 追加（2026-11-23）：5–6 秒的主因不在检索路径
+
+排查显示，`query` 本身在 150 页账本上仍是 90 ms，慢的是**每条命令入口的观看区推送**：
+`view_text` 逐页渲染时又对整个账本 `all_pages()`，`view_relpath` 内部再扫一遍，n 页变成
+n×n×4n 次 SQL。实测 `status --json`：20 页 0.23 s、100 页 18 s、150 页 59 s（约 n^2.9），
+60 页正好落在 5 s 附近，与用户报的 5–6 秒吻合；`query --task` 走 `open_wiki()` 会推送，
+所以看起来“query 慢”。
+
+已修：推送以 `view_snapshot()` 为唯一输入（`all_pages` 一次、命名与 page_of 各算一次），
+命名规则收敛到 `view_targets()` 一处；`ingest` 里按来源重扫 `_cites` 也改成整轮扫一次
+（`cited_keys`）。同一账本实测 100 页 18→0.14 s、150 页 59→0.16 s。明细见
+`docs/agent/engine-invariants.md` 第 9 条，回归守卫是 `tests/checks_views.py` 的
+`push_cost_checks`。因此本 issue 剩下的验收只在真实库上确认体感，不再需要方案 2/3 兜底。
 
 ## 待确认与验收条件
 

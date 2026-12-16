@@ -1,14 +1,4 @@
-"""Read-only topic notes stored under `<view>/topics/`.
-
-The legacy `<root>/topics/` directory is read only as a fallback.
-
-A topic is one exploration record: the question, the answer, its evidence and
-what still needs digging. Topics are the wiki's exploration layer: Markdown
-files written by the agent, not formal knowledge pages. `ingest` skips the
-directory, nothing enters the ledger, and `query` reads the files directly so a
-topic can be updated without re-ingesting.
-"""
-
+"""Read-only exploration notes under wiki/topics, separate from formal pages."""
 from __future__ import annotations
 
 import re
@@ -17,8 +7,6 @@ from pathlib import Path
 
 from frontmatter import split_frontmatter
 
-TOPIC_DIR = "topics"
-TOPIC_SUFFIX = ".md"
 MAX_TOPIC_CHARS = 200_000
 REF_SECTION = "## 依据"
 # (依据里的前缀词, 结果键, 告警/JSON 用的 kind)
@@ -103,41 +91,14 @@ def _append_ref(target, key, token):
         target.append(value)
 
 
-def topic_root(root, view_root=None):
-    if view_root is not None:
-        return Path(view_root)
-    return Path(root) / TOPIC_DIR
-
-
-def scan(root, view_root=None):
-    """Return view topics first, then legacy root topics; invalid files kept."""
+def scan(root):
+    from pages import markdown_files
     root = Path(root)
-    sources = []
-    if view_root is not None:
-        sources.append((Path(view_root), "view"))
-    sources.append((root / TOPIC_DIR, "legacy"))
-    entries = []
-    seen = set()
-    for base, origin in sources:
-        if not base.is_dir():
-            continue
-        try:
-            children = sorted(base.iterdir(), key=lambda path: path.name)
-        except OSError:
-            continue
-        for child in children:
-            key = _nfc(child.name)
-            if (not child.is_file() or child.suffix != TOPIC_SUFFIX
-                    or child.name.startswith(".") or key in seen):
-                continue
-            seen.add(key)
-            entries.append(_entry(root, child, origin=origin))
-    return entries
+    return [_entry(root, path, origin='project') for path in markdown_files(root, 'wiki/topics')]
 
 
-def match(root, terms, limit, view_root=None):
-    """Rank valid topics against query terms; reads files, writes nothing."""
-    return rank(scan(root, view_root=view_root), terms, limit)
+def match(root, terms, limit):
+    return rank(scan(root), terms, limit)
 
 
 def rank(entries, terms, limit):

@@ -14,6 +14,7 @@ MANUAL_SECTION = {
     "E_PATH": "工作区边界",
     "E_INGEST_BUSY": "队列被别的会话占用",
     "E_TASK_FOREIGN": "队列被别的会话占用",
+    "E_DEPENDENCY": "解析依赖",
 }
 
 

@@ -83,7 +83,7 @@ tags:
 - **记录里只有决议没有分工**：照原文拆成行动项，负责人写「待确认」；不要在清单里编派活建议。
 - **同一件事在原文出现多次**：合并成一条，依据引文把几处都列上，状态取最后一次提及的。
 - **任务目录和投放副本同层**：观看区把 `<root>/workflows/<id>/` 首次投放到
-  `<view>/workflows/<id>/`，但目标目录存在就跳过（`skills/llm-wiki/scripts/view.py:254`）。
+  `<view>/workflows/<id>/`，但目标目录存在就跳过（`skills/zj-llm-wiki/scripts/view.py:254`）。
   第 6 步建任务目录前先看一眼 `<view>/workflows/meeting-actions/WORKFLOW.md` 在不在；不在就
   先跑一次会推送观看区的命令（`status --json` 即可），让副本落位，再建任务目录。
   反过来做，那份副本永远不会出现，任务目录还会被当成投放结果。

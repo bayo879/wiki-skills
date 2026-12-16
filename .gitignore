@@ -13,18 +13,10 @@ superpowers/
 __pycache__/
 *.pyc
 
-# 知识库运行时数据（正文在账本里，不入库）
+# 知识库运行时增量清单、依赖与临时文件
 .wiki/
-# 默认观看区（publish.dir，可配置）
+# 本地知识库文件（原文、知识页、工作流与话题）
 /wiki/
 
 # mac
 .DS_Store
-
-# 旧 Rust 构建产物与离线依赖缓存（不再使用）
-/dist/
-/.cargo-home/
-
-# 本地一次性产物：Windows 验收交办说明与验收包，不入库
-windows-acceptance-brief.md
-llm-wiki-acceptance-pack-*.zip

@@ -46,13 +46,14 @@ def split_frontmatter(text):
 
 def unquote_scalar(value):
     value = value.strip()
+    if value.startswith(('[', '{')):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return value
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
         try:
             return json.loads(value) if value[0] == '"' else value[1:-1]
         except json.JSONDecodeError:
             return value[1:-1]
     return value
-
-
-def yaml_scalar(value):
-    return json.dumps(str(value), ensure_ascii=False)
