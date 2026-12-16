@@ -83,6 +83,42 @@ class PageTests(unittest.TestCase):
         write_page(self.root, quote='负责 人\t确认')
         self.assertEqual(self.check()['errors'], [])
 
+    def page_with_evidence(self, evidence):
+        record = load_manifest(self.root)['sources']['资料.txt']
+        meta = dict(id='approval', title='批准流程', type='concept', summary='由负责人确认。',
+                    boundaries={'covered': ['批准'], 'not_covered': ['执行']},
+                    sources=[{'key': '资料.txt', 'raw_digest': record['raw_digest']}], links=[])
+        body = ('# 批准流程\n\n## 结论\n\n由负责人确认。\n\n## 要点\n\n- 由负责人确认。\n\n'
+                f'## 依据\n\n{evidence}\n')
+        path = self.root / 'wiki/pages/evidence.md'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('---\n' + '\n'.join(f'{k}: {json.dumps(v, ensure_ascii=False)}' for k, v in meta.items())
+                        + '\n---\n\n' + body)
+        return path
+
+    def test_multiline_quote_uses_indented_continuation(self):
+        (self.root / '资料.txt').write_text('批准流程说明：\n\n- 由负责人确认，\n- 由经办人复核。\n')
+        ingest_sources(self.root)
+        raw = Path(load_manifest(self.root)['sources']['资料.txt']['raw']).name
+        self.page_with_evidence(
+            f'- [资料.txt](../raw/{raw})：批准流程说明：\n  - 由负责人确认，\n  - 由经办人复核。')
+        self.assertEqual(self.check()['errors'], [])
+
+    def test_prose_in_evidence_section_is_ignored(self):
+        record = load_manifest(self.root)['sources']['资料.txt']
+        raw = Path(record['raw']).name
+        self.page_with_evidence(
+            f'下面只引用能支撑结论的一句，其余在正文里展开。\n\n'
+            f'- [资料.txt](../raw/{raw})：由负责人确认。\n\n'
+            f'---\n\n补充说明：本页只覆盖批准环节。')
+        result = self.check()
+        self.assertEqual(result['errors'], [])
+
+    def test_evidence_still_requires_current_quote(self):
+        raw = Path(load_manifest(self.root)['sources']['资料.txt']['raw']).name
+        self.page_with_evidence(f'- [资料.txt](../raw/{raw})：被改写的引文\n  第二行')
+        self.assertIn('E_QUOTE', {e['code'] for e in self.check()['errors']})
+
     def test_bad_quote_and_wrong_source_key(self):
         write_page(self.root, quote='不在原文')
         self.assertIn('E_QUOTE', {e['code'] for e in self.check()['errors']})

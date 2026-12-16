@@ -24,8 +24,10 @@ python3 <skill>/scripts/wiki.py workflow list --json
 ```
 
 `ingest` 只提取原文；只读 `context` 提供待整理来源、页面目录和已知引用。agent 按[整理标准](skills/zj-llm-wiki/references/curation.md)阅读、合并与复核，新来源与更新来源共用流程。
-无新增事实的来源可记录当前摘要和理由的 `skip`。最后运行 `check` 与 `status`：只有检查通过、
-无来源异常且 `complete=true`，才可报告本轮已知资料处理完成；这不是全文语义覆盖证明。
+无新增事实的来源可记录当前摘要和理由的 `skip`。最后运行 `check` 与 `status`：检查通过、无来源异常、
+`complete=true`，且 `pages` 不为 0、`warnings` 为空，才可报告本轮已知资料处理完成。
+`complete` 只表示机械条件成立：全部来源都被 skip 时它依然为 true，但那不叫整理完成。
+这不是全文语义覆盖证明。
 
 完整参数、输出字段和退出码见 [CLI 契约](docs/readme/cli.md)。
 

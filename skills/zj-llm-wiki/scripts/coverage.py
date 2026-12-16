@@ -55,6 +55,21 @@ def compute_coverage(root: Path, *, manifest: dict | None = None,
         if current.get(key) and fact['raw_digest'] == record['raw_digest']:
             skipped.append(key)
     pending = sorted(key for key, valid in current.items() if valid and key not in covered and key not in skipped)
+    # `complete` stays a mechanical fact: no pending source, no stale page, no
+    # anomaly, no check error. It does not imply knowledge was formed — a
+    # workspace where every source was skipped has no pages and is still
+    # "complete" by this definition. `pages` and `warnings` carry that
+    # distinction so a caller cannot read `complete` as semantic coverage.
+    warnings = []
+    if checks['counts']['pages'] == 0:
+        warnings.append({'code': 'W_NO_PAGES',
+                         'message': 'no knowledge pages; skip facts alone do not form knowledge',
+                         'next': 'create or merge pages, or confirm the sources carry no new facts'})
+    elif not covered:
+        warnings.append({'code': 'W_NO_COVERED_SOURCE',
+                         'message': 'pages exist but none of them cites a current source',
+                         'next': 'check page sources and raw_digest, or read why each source was skipped'})
     return {'pending_sources': pending, 'stale_pages': sorted(stale), 'skipped': sorted(skipped),
             'anomalies': anomalies, 'complete': not (pending or stale or anomalies or checks['errors']),
-            'checks': checks}
+            'pages': checks['counts']['pages'], 'covered': sorted(covered),
+            'warnings': warnings, 'checks': checks}

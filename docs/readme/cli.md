@@ -61,11 +61,23 @@ python3 <skill>/scripts/wiki.py query --page approval --json
 ## check 与 status
 
 `check` 只读验证页面 id 唯一、元数据、类型章节、links 目标、raw 路径及逐字引文。
+`## 依据` 里只有 `- [key](path)：引文` 开头的项算证据，其后的缩进续行并入同一条引文，
+用于逐字引用跨行原文；其他行（说明段落、分隔线、小标题）忽略，不报错。
+引文比较忽略空白和 Markdown 结构符（`-`、`#`、`>`、`|`）。
 返回 `errors`、`warnings`、`counts`；每条诊断有 `path`、`code`、`message`。错误退出 1，
 过期来源为 warning，需再看 status。检查不会阻止用户保存文件，也不会修正或覆盖文件。
 
-`status` 即时计算 `pending_sources`、`stale_pages`、`skipped`、`anomalies`、`complete`、`checks`。
+`status` 即时计算 `pending_sources`、`stale_pages`、`skipped`、`anomalies`、`complete`、`pages`、
+`covered`、`warnings`、`checks`。
 有效页面中的当前来源引用或有效 skip 可覆盖来源；异常、无覆盖来源、过期页或检查错误均阻止 complete。
+
+`complete` 只是机械事实：没有待整理来源、过期页、来源异常和检查错误。它**不证明形成了知识**——
+全部来源都被 skip 时 `complete=true` 且 `pages=0`。因此读状态必须同时看以下三项：
+
+- `pages`：可读知识页数量；`covered`：被有效页面引用的当前来源 key。
+- `warnings[].code`：`W_NO_PAGES` 表示没有任何页面；`W_NO_COVERED_SOURCE` 表示有页面但没有页面引用当前来源。
+- 出现上述 warning 时，不得把 `complete=true` 报告为“资料已整理完成”，须说明未形成知识或补齐页面。
+
 机械覆盖不是语义覆盖证明，一条引文不能证明整份资料已被充分整理。
 
 ## skip

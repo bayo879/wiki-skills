@@ -68,6 +68,26 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(status['pending_sources'], ['资料.txt'])
         self.assertFalse(status['complete'])
 
+    def test_skip_only_completion_is_flagged(self):
+        """complete stays mechanical, but zero pages must be visible as a warning."""
+        module = self.coverage()
+        digest = load_manifest(self.root)['sources']['资料.txt']['raw_digest']
+        module.record_skip(self.root, '资料.txt', digest, '仅目录，无新增知识')
+        status = module.compute_coverage(self.root)
+        self.assertTrue(status['complete'])
+        self.assertEqual(status['pages'], 0)
+        self.assertEqual(status['covered'], [])
+        self.assertEqual([w['code'] for w in status['warnings']], ['W_NO_PAGES'])
+
+    def test_page_coverage_carries_no_warning(self):
+        module = self.coverage()
+        write_page(self.root)
+        status = module.compute_coverage(self.root)
+        self.assertTrue(status['complete'])
+        self.assertEqual(status['pages'], 1)
+        self.assertEqual(status['covered'], ['资料.txt'])
+        self.assertEqual(status['warnings'], [])
+
     def test_skip_requires_current_ready_digest_and_reason(self):
         module = self.coverage()
         digest = load_manifest(self.root)['sources']['资料.txt']['raw_digest']

@@ -13,17 +13,57 @@ from workspace import inside_root
 
 SECTIONS = {'concept': ['结论', '要点'], 'entity': ['结论', '关键信息'],
             'process': ['结论', '步骤', '注意事项']}
-EVIDENCE_ROW = re.compile(r'^- \[(.+)\]\(([^)]+)\)[：:]\s*(.+)$')
+EVIDENCE_ROW = re.compile(r'^- \[(.+)\]\(([^)]+)\)[：:]\s*(.*)$')
+# 续行只能是更深的缩进（Markdown 子列表即嵌套列表）或普通缩进段落；顶格行另起一条。
+CONTINUATION = re.compile(r'^([ \t]+)\S')
 
 
 def normalized(text):
-    return re.sub(r'\s+', '', text)
+    """Strip whitespace and Markdown block markers so quotes survive formatting.
+
+    Only structure characters are removed: list bullets, heading hashes, block
+    quote marks and table pipes. Their content is kept, so a bulleted raw list
+    and a flattened quote still compare equal.
+    """
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
+    lines = [re.sub(r'^[\s>|#\-*+]+', '', line).rstrip() for line in text.split('\n')]
+    return re.sub(r'\s+', '', '\n'.join(lines))
 
 
 def valid_sources(value):
     return (isinstance(value, list) and bool(value)
             and all(isinstance(s, dict) and isinstance(s.get('key'), str) and s['key']
                     and isinstance(s.get('raw_digest'), str) and s['raw_digest'] for s in value))
+
+
+def evidence_entries(section):
+    """Yield (key, raw target, quote) for each evidence item in the 依据 section.
+
+    An item starts with `- [key](path)：`; deeper-indented following lines are
+    continuation lines of the same quote, which is how multi-line raw content
+    (lists, wrapped paragraphs) is quoted verbatim. Any other line — a plain
+    paragraph, a horizontal rule, or a nested heading the author writes as a
+    note — is skipped instead of failing the page: the section is prose, and
+    only bullet items are evidence.
+    """
+    current = None
+    for line in section.split('\n'):
+        match = EVIDENCE_ROW.match(line)
+        if match:
+            if current is not None:
+                yield current
+            key, target, quote = match.groups()
+            current = (key, target, [quote])
+            continue
+        continuation = CONTINUATION.match(line)
+        if current is not None and continuation:
+            current[2].append(line.strip())
+            continue
+        if current is not None:
+            yield current
+            current = None
+    if current is not None:
+        yield current
 
 
 def check_files(root: Path, *, manifest: dict | None = None,
@@ -83,20 +123,14 @@ def check_files(root: Path, *, manifest: dict | None = None,
         evidence = body.split('## 依据\n', 1)[-1] if '## 依据\n' in body else ''
         evidence = re.split(r'^## ', evidence, maxsplit=1, flags=re.M)[0]
         cited = set()
-        for line in evidence.splitlines():
-            if not line.strip():
-                continue
-            match = EVIDENCE_ROW.match(line)
-            if not match:
-                report('E_QUOTE', 'evidence must use - [source key](relative raw path)：verbatim quote')
-                continue
-            key, target, quote = match.groups()
+        for key, target, lines in evidence_entries(evidence):
             key = re.sub(r'\\([\\\[\]])', r'\1', key)
             record = manifest['sources'].get(key)
             if key not in source_map or record is None:
                 report('E_SOURCE', f'unknown or undeclared source: {key}')
                 continue
             cited.add(key)
+            quote = '\n'.join(lines)
             try:
                 raw_path = inside_root(root, (root / path).parent / unquote(target), 'evidence', 'link to workspace raw')
                 expected = inside_root(root, record['raw'], 'raw', 'keep raw in workspace')
