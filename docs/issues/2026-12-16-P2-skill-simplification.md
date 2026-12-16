@@ -13,6 +13,54 @@ skill 是给 agent 读的提示词 + 可调用脚本，不是能强制执行的�
 
 当前有相当一部分属于后者，却按前者实现：用代码强制了一个 agent 本来就做得到的判断，或写了几十行规则去规定模型本来就会做的事。
 
+## 动线实测补充（2026-12-16）
+
+按四个核心场景逐条对着命令返回验证，补充以下发现。前三条是缺陷，优先级高于本文其他清理项。
+
+### A. `snippet` 用 `terms[0]` 定位，多关键词时展示不到命中内容
+
+`search.py` 的 `snippet(body, terms[0] if terms else '')` 只按第一个关键词定位窗口。
+
+实测：页面标题含「批准」、正文 200 字后含「金额」，执行 `query 批准 金额` 返回的
+snippet 是 180 字无关填充，`'金额' in snippet` 为 False。agent 据此会误判该页不相关，
+或被迫再 `query --page` 读全文。
+
+**这不是冗余，是误导。** 改为在所有关键词中取正文里最早出现的匹配位置，或取匹配最长的
+那段上下文。
+
+### B. `query` 静默全库跑 `check_files`，结果丢弃
+
+`search.query_files` 调用 `check_files` 仅用于判断页面 status，但元数据、links、逐字引用
+的校验结果并未进入返回。实测 200 页库：query 61ms 中 40ms（66%）耗在这里。
+
+**每问一句话都把全库证据链重校验一遍然后丢掉。** query 只需 raw 完整性轻校验，不需要
+结构/引用检查。
+
+### C. `check` 与 `status.checks` 输出逐字节相同
+
+实测 diff 确认 `status.data.checks` 与 `check.data` 完全一致（同为 `{errors, warnings, counts}`），
+且 status 内部已调用 `check_files`。curation 第 6 步要求跑 status，operations 又把 check 列为
+常用命令，agent 极易两者都跑、做重复工作。
+
+`check` 的独立价值只剩「要退出码拦截」，文档应把它降级为可选，而非动线中的固定动作。
+
+### D. `load` 重复 list 的 17 个键
+
+`workflow load` 的 `data.workflow` 与 list 项键完全相同（id/source/name/description/tags/
+path/valid/…共 17 个），agent 典型动线是 list 挑 id 再 load，元数据重复一遍无意义。
+真正需要的只有 `content`、四个分类步骤数组和 `resources`。
+
+### E. `workflow search` 在多数库中多余
+
+`list` 已返回全部工作流含 `description`/`tags`，agent 自己能筛。通常一个库只有几个工作流，
+list 一次即够。保留命令，但不应作为动线固定步骤。
+
+### F. 建库动线中 `context` 的可替代性（复核上文待删项 3）
+
+实测确认 context 的四个部分全部可推导：`status` 与 status 命令输出重复；`pages` 目录直接读
+`wiki/pages/*.md` frontmatter 得到完全相同结果；`referenced_pages` 由页面自身 `sources:`
+反查即得；`diagnostics` 已含在 `status.checks.errors`。结论与上文待删项 3 一致。
+
 ## 待删减项
 
 ### 1. `workflow_steps.py` 的步骤类型强校验
@@ -59,7 +107,10 @@ skill 是给 agent 读的提示词 + 可调用脚本，不是能强制执行的�
 
 ## 执行顺序
 
-**必须在 A/B/C/D 四组修复收尾之后执行。** 理由：本轮简化会改动 `workflows.py`、`topics.py`、`context.py` 的输出契约，与四组并行会撞车，且会让已写的契约测试大面积返工。
+- **动线实测 A/B/C（snippet 定位、query 全库校验、check 重复）是缺陷，可先修，不受四组串行排期阻塞。**
+- 结构性简化（本文待删减项 1–4）必须在 A/B/C/D 四组修复收尾之后执行。理由：本轮简化会改动
+  `workflows.py`、`topics.py`、`context.py` 的输出契约，与四组并行会撞车，且会让已写的契约测试
+  大面积返工。
 
 建议四组完成后整体执行，一次提交，避免中间状态。
 
