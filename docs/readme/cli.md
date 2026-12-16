@@ -27,8 +27,11 @@ python3 <skill>/scripts/wiki.py ingest --dry-run --json
 - 无 `--only` 时扫描工作区；可重复 `--only` 指定文件或子树。跳过隐藏路径及整个 `wiki/`，不遍历目录符号链接。
 - `--force` 重解析；平常对比内容指纹并核对 raw，未变来源免重解析。mtime 不是内容判据。
 - `--dry-run` 仅返回 `would_scan`，不解析、不安装依赖、不写状态。
-- 返回数组：`ingested`、`unchanged`、`failed`、`unsupported`、`oversize`、`vanished`、`truncated`、`dependencies`。
-  前七项为来源 key，依赖项为检测/安装事件。有异常时退出 1；同批其他文件继续处理。
+- 返回数组：`ingested`、`unchanged`、`failed`、`unsupported`、`oversize`、`vanished`、`unscanned_missing`、`truncated`、`dependencies`。
+  前八项为来源 key，依赖项为检测/安装事件。有异常时退出 1；同批其他文件继续处理。
+- `vanished` 只装本批扫描范围内已确认消失的来源，同时把清单状态改为 missing。
+  `unscanned_missing` 装本批没扫到、但文件系统上已不存在的来源，只按存在性判定，
+  不解析、不读内容，也不改清单状态。三者合起来能区分「本批确认存在 / 本批确认消失 / 本批未扫但已消失」。
 - 来源 key 是工作区相对路径；raw 路径由 key 的 SHA256 稳定生成，内容变更不改名。
 - 来源缺失/失败保留旧 raw 与页面；截断独立报告，不能声明全文完整。
 

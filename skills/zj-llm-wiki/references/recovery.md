@@ -28,6 +28,11 @@ failed/unsupported/oversize/truncated/vanished 都需要报告，不能因其他
 ingest 标 missing/failed 时保留旧 raw 和页，status 报异常。优先恢复原路径来源再 ingest；
 来源改名被视为旧 key 缺失和新 key 新增，不自动迁移引用。没有自动撤回/重定位命令，先向用户
 说明影响，再决定人工处理；不自行删清单条目、raw 或知识页来消除异常。
+旧 raw 保留是有意设计：它是旧 key 的原文证据，删掉会让仍引用它的页面失去依据；清理由用户决定。
+
+用 `--only` 局部摄入时，范围外的来源本批没扫到，不会进 `vanished`；若它们已从磁盘消失，
+会列在 `unscanned_missing` 里，清单状态不变。看到这个字段不要当成本批范围的删除，
+要处理就显式扫它的父目录。
 
 来源内容变化后重读新 raw，直接修正已有主题页、更新 sources.raw_digest 和引文，再 check/status。
 过期 skip 要以新 raw 重新判断。不能只替换指纹而不核对结论。

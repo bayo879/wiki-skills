@@ -69,7 +69,15 @@ def compute_coverage(root: Path, *, manifest: dict | None = None,
         warnings.append({'code': 'W_NO_COVERED_SOURCE',
                          'message': 'pages exist but none of them cites a current source',
                          'next': 'check page sources and raw_digest, or read why each source was skipped'})
+    # 上一轮 ingest 记为「本批未扫到、但磁盘上已不存在」的来源。它们的状态仍是
+    # 上次的值，不能混进 anomalies（那是已确认缺失），但也不能看不见。
+    unscanned_missing = sorted(manifest.get('unscanned_missing', []))
+    if unscanned_missing:
+        warnings.append({'code': 'W_UNSCANNED_MISSING',
+                         'message': f'{len(unscanned_missing)} source(s) were outside the last ingest scope and are gone from disk',
+                         'next': 'ingest the directory that contains them to confirm, then recover or drop them'})
     return {'pending_sources': pending, 'stale_pages': sorted(stale), 'skipped': sorted(skipped),
-            'anomalies': anomalies, 'complete': not (pending or stale or anomalies or checks['errors']),
+            'anomalies': anomalies, 'unscanned_missing': unscanned_missing,
+            'complete': not (pending or stale or anomalies or checks['errors']),
             'pages': checks['counts']['pages'], 'covered': sorted(covered),
             'warnings': warnings, 'checks': checks}

@@ -11,7 +11,8 @@ from workspace import inside_root, write_path
 
 
 def empty_manifest() -> dict:
-    return {'schema_version': 1, 'config': {'ingest': {}}, 'sources': {}, 'dispositions': {}}
+    return {'schema_version': 1, 'config': {'ingest': {}}, 'sources': {},
+            'dispositions': {}, 'unscanned_missing': []}
 
 
 def source_raw_path(key: str) -> str:
@@ -45,6 +46,15 @@ def validate_manifest(value: dict) -> None:
         if (not isinstance(record, dict) or not isinstance(record.get('raw_digest'), str)
                 or not isinstance(record.get('reason'), str) or not record['reason'].strip()):
             raise WikiError('E_STATE', f'invalid skip fact: {key}')
+    missing = value.get('unscanned_missing', [])
+    if not isinstance(missing, list):
+        raise WikiError('E_STATE', 'unscanned_missing must be a list of source keys')
+    for key in missing:
+        source_raw_path(key)
+        if key not in value['sources']:
+            raise WikiError('E_STATE', f'unscanned_missing key is not a known source: {key}')
+    if len(set(missing)) != len(missing):
+        raise WikiError('E_STATE', 'unscanned_missing must not repeat a key')
 
 
 def manifest_path(root: Path) -> Path:

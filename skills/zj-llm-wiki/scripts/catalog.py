@@ -64,7 +64,8 @@ def ingest_sources(root: Path, *, only: list[str] | None = None,
     manifest = load_manifest(root)
     files = scan_sources(root, only)
     result = {key: [] for key in ('ingested', 'unchanged', 'failed', 'unsupported',
-                                  'oversize', 'vanished', 'dependencies', 'truncated')}
+                                  'oversize', 'vanished', 'unscanned_missing',
+                                  'dependencies', 'truncated')}
     if dry_run:
         result['would_scan'] = [str(path.relative_to(root)) for path in files]
         return result
@@ -134,6 +135,13 @@ def ingest_sources(root: Path, *, only: list[str] | None = None,
         if key not in seen and in_scope:
             record.update(status='missing', error='source is missing')
             result['vanished'].append(key)
+        elif key not in seen and not source_path.exists():
+            # 本批没扫到这个 key，但文件系统上确实已不存在：不是 missing 的证据
+            # （没扫过就无法确认它曾属于本批范围），但也不是仍然存在。只做
+            # exists() 判定，不解析、不读内容，清单状态保持不变。
+            result['unscanned_missing'].append(key)
+    # 每次 ingest 整体覆盖：文件恢复后必须从清单里消失，不能只增不减。
+    manifest['unscanned_missing'] = result['unscanned_missing']
     result['dependencies'] = dependencies.events
     save_manifest(root, manifest)
     return result

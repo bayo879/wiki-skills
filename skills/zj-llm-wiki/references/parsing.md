@@ -53,7 +53,9 @@ LibreOffice 用独立用户配置、无界面模式转换，临时产物只在�
 ## 看结果
 
 `ingest --json` 返回 `ingested`、`unchanged`、`unsupported`、`failed`、`oversize`、`vanished`、
-`truncated` 和 `dependencies`，来源数组中的值是 key；清单记录 parser、size、raw 路径和摘要。
+`unscanned_missing`、`truncated` 和 `dependencies`，来源数组中的值是 key；清单记录 parser、size、raw 路径和摘要。
+`vanished` 只含本批扫描范围内确认消失的来源；`unscanned_missing` 含本批未扫但磁盘上已不存在的来源，
+清单状态不变。
 异常文件不阻断其余来源；修好后可 `ingest --only "原文件路径" --json` 重试。
 重解析失败或来源缺失时保留旧 raw 和页面，status 仍报告异常，不宣称旧内容已更新。
 raw 由摄入维护，手改不被采纳为事实；再次 ingest 会从源文件恢复，知识页不会被 ingest 重写。

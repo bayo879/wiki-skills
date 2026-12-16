@@ -103,6 +103,110 @@ class IngestTests(unittest.TestCase):
         catalog.ingest_sources(self.root, only=['资料.txt'])
         self.assertEqual(load_manifest(self.root)['sources']['other.txt']['status'], 'ready')
 
+    def test_unscanned_missing_reports_deleted_outside_scope(self):
+        """三态：本批确认存在 / 本批确认消失 / 本批未扫但已消失。"""
+        catalog = self.catalog()
+        inner = self.root / '资料'
+        inner.mkdir()
+        (inner / 'inner.txt').write_text('inner')
+        catalog.ingest_sources(self.root)
+        # 本批扫到且在：root.txt
+        # 本批范围内被删：资料/inner.txt 由 --only . 判定为 vanished
+        # 本批未扫但已消失：删掉 资料/ 后只扫 资料.txt
+        (inner / 'inner.txt').unlink()
+        result = catalog.ingest_sources(self.root, only=['资料.txt'])
+        self.assertEqual(result['unchanged'], ['资料.txt'])
+        self.assertEqual(result['vanished'], [])
+        self.assertEqual(result['unscanned_missing'], ['资料/inner.txt'])
+        # 未扫来源的清单状态不被新字段改写
+        self.assertEqual(load_manifest(self.root)['sources']['资料/inner.txt']['status'], 'ready')
+
+    def test_unscanned_missing_empty_when_nothing_outside_scope(self):
+        """全库扫描时不存在「未扫但已消失」：删除一律走 vanished。"""
+        catalog = self.catalog()
+        catalog.ingest_sources(self.root)
+        self.source.unlink()
+        result = catalog.ingest_sources(self.root, only=['.'])
+        self.assertEqual(result['vanished'], ['资料.txt'])
+        self.assertEqual(result['unscanned_missing'], [])
+        self.assertEqual(load_manifest(self.root)['unscanned_missing'], [])
+
+    def test_unscanned_missing_persists_in_manifest_and_status(self):
+        """返回值之外还要能被下一条 status 命令看见，否则等于当场有效。"""
+        from coverage import compute_coverage
+        catalog = self.catalog()
+        inner = self.root / '资料'
+        inner.mkdir()
+        (inner / 'inner.txt').write_text('inner')
+        catalog.ingest_sources(self.root)
+        (inner / 'inner.txt').unlink()
+        catalog.ingest_sources(self.root, only=['资料.txt'])
+        manifest = load_manifest(self.root)
+        self.assertEqual(manifest['unscanned_missing'], ['资料/inner.txt'])
+        # status 单独一条命令就能看见，且与「已确认缺失」分开
+        status = compute_coverage(self.root)
+        self.assertEqual(status['unscanned_missing'], ['资料/inner.txt'])
+        self.assertEqual(status['anomalies'], [])
+        self.assertIn('W_UNSCANNED_MISSING', [warning['code'] for warning in status['warnings']])
+
+    def test_unscanned_missing_clears_when_file_returns(self):
+        """覆盖而非追加：文件回来了就必须从清单消失。"""
+        from coverage import compute_coverage
+        catalog = self.catalog()
+        inner = self.root / '资料'
+        inner.mkdir()
+        (inner / 'inner.txt').write_text('inner')
+        catalog.ingest_sources(self.root)
+        (inner / 'inner.txt').unlink()
+        catalog.ingest_sources(self.root, only=['资料.txt'])
+        self.assertEqual(load_manifest(self.root)['unscanned_missing'], ['资料/inner.txt'])
+        (inner / 'inner.txt').write_text('inner')
+        catalog.ingest_sources(self.root, only=['资料.txt'])
+        self.assertEqual(load_manifest(self.root)['unscanned_missing'], [])
+        self.assertEqual(compute_coverage(self.root)['unscanned_missing'], [])
+
+    def test_unscanned_missing_manifest_field_validated(self):
+        """脏数据不能混进清单：非 list、未知 key、重复 key 都要拒绝。"""
+        from manifest import validate_manifest
+        catalog = self.catalog()
+        catalog.ingest_sources(self.root)
+        good = load_manifest(self.root)
+        for bad in ('not-a-list', ['不存在的来源.txt'], ['资料.txt', '资料.txt']):
+            broken = {**good, 'unscanned_missing': bad}
+            broken['sources'] = dict(good['sources'])
+            with self.assertRaises(WikiError):
+                validate_manifest(broken)
+
+    def test_unscanned_missing_requires_file_to_be_gone(self):
+        """未扫但仍在的来源不进新字段：新字段只说实际判定结果，不猜。"""
+        catalog = self.catalog()
+        other = self.root / 'other.txt'
+        other.write_text('other')
+        catalog.ingest_sources(self.root)
+        result = catalog.ingest_sources(self.root, only=['资料.txt'])
+        self.assertEqual(result['unscanned_missing'], [])
+        self.assertEqual(load_manifest(self.root)['sources']['other.txt']['status'], 'ready')
+
+    def test_rename_keeps_old_raw_and_records_anomaly(self):
+        """改名＝旧 key 缺失 + 新 key 新增：旧 raw 保留是有意设计。"""
+        from coverage import compute_coverage
+        catalog = self.catalog()
+        catalog.ingest_sources(self.root)
+        old_raw = self.raw()
+        original = old_raw.read_bytes()
+        self.source.rename(self.root / '方案.txt')
+        result = catalog.ingest_sources(self.root)
+        self.assertEqual(result['ingested'], ['方案.txt'])
+        self.assertEqual(result['vanished'], ['资料.txt'])
+        record = load_manifest(self.root)['sources']['资料.txt']
+        self.assertEqual(record['status'], 'missing')
+        self.assertEqual(record['error'], 'source is missing')
+        self.assertEqual(old_raw.read_bytes(), original)
+        anomalies = {item['key']: item for item in compute_coverage(self.root)['anomalies']}
+        self.assertIn('资料.txt', anomalies)
+        self.assertEqual(anomalies['资料.txt']['status'], 'missing')
+        self.assertEqual(anomalies['资料.txt']['message'], 'source is missing')
+
     def test_hidden_and_wiki_are_excluded(self):
         catalog = self.catalog()
         for directory in ['.hidden', 'wiki', 'nested/.cache']:
