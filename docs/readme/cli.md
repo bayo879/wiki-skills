@@ -32,6 +32,7 @@ python3 <skill>/scripts/wiki.py ingest --dry-run --json
 - `vanished` 只装本批扫描范围内已确认消失的来源，同时把清单状态改为 missing。
   `unscanned_missing` 装本批没扫到、但文件系统上已不存在的来源，只按存在性判定，
   不解析、不读内容，也不改清单状态。三者合起来能区分「本批确认存在 / 本批确认消失 / 本批未扫但已消失」。
+  每次 ingest 整体覆盖这个清单，文件恢复后自动消失。
 - 来源 key 是工作区相对路径；raw 路径由 key 的 SHA256 稳定生成，内容变更不改名。
 - 来源缺失/失败保留旧 raw 与页面；截断独立报告，不能声明全文完整。
 
@@ -70,9 +71,12 @@ python3 <skill>/scripts/wiki.py query --page approval --json
 返回 `errors`、`warnings`、`counts`；每条诊断有 `path`、`code`、`message`。错误退出 1，
 过期来源为 warning，需再看 status。检查不会阻止用户保存文件，也不会修正或覆盖文件。
 
-`status` 即时计算 `pending_sources`、`stale_pages`、`skipped`、`anomalies`、`complete`、`pages`、
-`covered`、`warnings`、`checks`。
+`status` 即时计算 `pending_sources`、`stale_pages`、`skipped`、`anomalies`、`unscanned_missing`、
+`complete`、`pages`、`covered`、`warnings`、`checks`。
 有效页面中的当前来源引用或有效 skip 可覆盖来源；异常、无覆盖来源、过期页或检查错误均阻止 complete。
+
+`unscanned_missing` 列出清单记录的「未扫但已从磁盘消失」来源，与已确认缺失的 `anomalies` 分开；
+非空时给出 `W_UNSCANNED_MISSING` 警告。它不参与 `complete` 判定——没扫过的范围不构成缺失证据。
 
 `complete` 只是机械事实：没有待整理来源、过期页、来源异常和检查错误。它**不证明形成了知识**——
 全部来源都被 skip 时 `complete=true` 且 `pages=0`。因此读状态必须同时看以下三项：

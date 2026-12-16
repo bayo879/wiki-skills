@@ -31,8 +31,10 @@ ingest 标 missing/failed 时保留旧 raw 和页，status 报异常。优先恢
 旧 raw 保留是有意设计：它是旧 key 的原文证据，删掉会让仍引用它的页面失去依据；清理由用户决定。
 
 用 `--only` 局部摄入时，范围外的来源本批没扫到，不会进 `vanished`；若它们已从磁盘消失，
-会列在 `unscanned_missing` 里，清单状态不变。看到这个字段不要当成本批范围的删除，
-要处理就显式扫它的父目录。
+会列在 `unscanned_missing` 里，清单状态不变，同时写进清单的 `unscanned_missing` 字段，
+所以事后 `status` 一条命令也能看见（带 `W_UNSCANNED_MISSING` 警告）。看到这个字段不要当成本批范围的删除，
+要处理就显式扫它的父目录；文件恢复后下一次 ingest 会自动把它从字段里去掉。
+`unscanned_missing` 不参与 `status.complete` 判定——没扫过的范围不构成缺失证据。
 
 来源内容变化后重读新 raw，直接修正已有主题页、更新 sources.raw_digest 和引文，再 check/status。
 过期 skip 要以新 raw 重新判断。不能只替换指纹而不核对结论。
